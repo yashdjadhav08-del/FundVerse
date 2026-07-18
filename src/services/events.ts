@@ -83,8 +83,9 @@ export class EventsService {
    */
   public static async getContractEventsWithFallback(latestLedger: number): Promise<DecodedEvent[]> {
     try {
-      // Try 6 days first
-      const preferredStart = Math.max(1, latestLedger - 120960);
+      // Testnet RPC retention limit is ~30,000 ledgers. Querying beyond that silently returns empty.
+      // Use 20,000 ledgers (~27 hours) as the safe starting window.
+      const preferredStart = Math.max(1, latestLedger - 20000);
       return await this.queryContractEvents(preferredStart);
     } catch (error: any) {
       const errorMsg = error?.message || String(error);

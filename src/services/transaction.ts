@@ -38,7 +38,8 @@ export class TransactionService {
   public static async executeContractCall(
     sourceAddress: string,
     operation: xdr.Operation,
-    onProgress: (progress: TransactionProgress) => void
+    onProgress: (progress: TransactionProgress) => void,
+    verify?: () => Promise<boolean>
   ): Promise<rpc.Api.GetTransactionResponse> {
     const updateProgress = (status: TransactionStatus, message: string, error?: string, txHash?: string) => {
       onProgress({ status, message, error, txHash });
@@ -115,6 +116,29 @@ export class TransactionService {
 
       // Check final status
       if (getTxResponse && getTxResponse.status === "SUCCESS") {
+        if (verify) {
+          updateProgress("PENDING", "Verifying on-chain state synchronization...", undefined, txHash);
+          let verified = false;
+          let verifyPolls = 0;
+          const MAX_VERIFY_POLLS = 30; // 30 * 1.5s = 45 seconds max
+          while (verifyPolls < MAX_VERIFY_POLLS) {
+            try {
+              await new Promise((resolve) => setTimeout(resolve, 1500));
+              const ok = await verify();
+              if (ok) {
+                verified = true;
+                break;
+              }
+            } catch (err) {
+              console.warn("Verification check failed, retrying...", err);
+            }
+            verifyPolls++;
+          }
+          if (!verified) {
+            throw new Error("Transaction succeeded, but on-chain state verification timed out. Please refresh the page manually.");
+          }
+        }
+
         updateProgress("SUCCESS", "Transaction executed successfully!", undefined, txHash);
         return getTxResponse;
       } else {

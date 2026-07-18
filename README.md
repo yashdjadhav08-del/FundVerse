@@ -8,7 +8,7 @@ FundVerse treats campaigns as self-executing secure Escrows on the Stellar netwo
 
 ### On-Chain Configurations
 *   **Stellar Testnet Network Passphrase:** `Test SDF Network ; September 2015`
-*   **FundVerse Soroban Contract ID:** `CBO2PJQYHVAOXJY5JHAOSHEBZTRSH5MOWHH757K6YOL2PTSR5QLECY2I`
+*   **FundVerse Soroban Contract ID:** `CBWVJUOA3NWW5H3WUA5H6XC4DZ7HUCHXR5SOTD7ZRIKV6ZEJOBDUF4SO`
 *   **Native XLM Stellar Asset Contract (SAC) Address:** `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`
 
 ---

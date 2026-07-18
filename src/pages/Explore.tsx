@@ -1,11 +1,11 @@
 import React, { useState, useMemo } from "react";
-import { useCampaigns } from "../hooks/useCampaigns";
+import { useData } from "../context/DataContext";
 import { CampaignCard } from "../components/CampaignCard";
 import { CATEGORIES } from "../config/constants";
 import { isExpired } from "../utils/formatDate";
 
 export const Explore: React.FC = () => {
-  const { campaigns, loading } = useCampaigns();
+  const { campaigns, loading } = useData();
   
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState("");

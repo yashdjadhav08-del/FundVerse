@@ -15,7 +15,8 @@ pub struct Campaign {
     pub goal: i128,        // Goal amount in stroops (1 XLM = 10,000,000 stroops)
     pub deadline: u64,     // Unix timestamp in seconds
     pub image_url: String,
-    pub raised: i128,      // Amount raised so far in stroops
+    pub raised: i128,      // Amount raised so far in stroops (total)
+    pub withdrawable: i128, // Amount currently held in contract, ready to be withdrawn
     pub closed: bool,
 }
 
@@ -25,6 +26,9 @@ pub enum DataKey {
     Token,
     CampaignCount,
     Campaign(u32),
+    DonorTotalDonated(Address),
+    DonorDonation(Address, u32),
+    DonorBackedCampaigns(Address),
 }
 
 #[contracterror]
@@ -94,6 +98,7 @@ impl FundVerseContract {
             deadline,
             image_url,
             raised: 0,
+            withdrawable: 0,
             closed: false,
         };
 
@@ -144,9 +149,28 @@ impl FundVerseContract {
         let token_client = token::Client::new(&env, &token_addr);
         token_client.transfer(&donor, &env.current_contract_address(), &amount);
 
-        // Update raised amount
+        // Update raised and withdrawable amounts
         campaign.raised += amount;
+        campaign.withdrawable += amount;
         env.storage().instance().set(&campaign_key, &campaign);
+
+        // Update donor totals on-chain
+        let total_key = DataKey::DonorTotalDonated(donor.clone());
+        let mut total_donated: i128 = env.storage().instance().get(&total_key).unwrap_or(0);
+        total_donated += amount;
+        env.storage().instance().set(&total_key, &total_donated);
+
+        let donation_key = DataKey::DonorDonation(donor.clone(), campaign_id);
+        let mut donation: i128 = env.storage().instance().get(&donation_key).unwrap_or(0);
+        donation += amount;
+        env.storage().instance().set(&donation_key, &donation);
+
+        let backed_key = DataKey::DonorBackedCampaigns(donor.clone());
+        let mut backed: Vec<u32> = env.storage().instance().get(&backed_key).unwrap_or(Vec::new(&env));
+        if !backed.contains(campaign_id) {
+            backed.push_back(campaign_id);
+            env.storage().instance().set(&backed_key, &backed);
+        }
 
         // Extend TTL
         env.storage().instance().extend_ttl(10000, 50000);
@@ -174,7 +198,7 @@ impl FundVerseContract {
             return Err(ContractError::UnauthorizedWithdrawal);
         }
 
-        if campaign.raised <= 0 {
+        if campaign.withdrawable <= 0 {
             return Err(ContractError::NoFundsAvailable);
         }
 
@@ -194,12 +218,12 @@ impl FundVerseContract {
         };
 
         let token_client = token::Client::new(&env, &token_addr);
-        let withdrawal_amount = campaign.raised;
+        let withdrawal_amount = campaign.withdrawable;
         
         token_client.transfer(&env.current_contract_address(), &campaign.owner, &withdrawal_amount);
 
-        // Mark campaign closed and reset raised funds in contract to prevent double withdrawals
-        campaign.raised = 0;
+        // Reset withdrawable funds in contract to prevent double withdrawals, but keep total raised permanently
+        campaign.withdrawable = 0;
         campaign.closed = true;
         env.storage().instance().set(&campaign_key, &campaign);
 
@@ -270,6 +294,24 @@ impl FundVerseContract {
         }
 
         campaigns
+    }
+
+    /// Get total amount donated by a specific address in stroops
+    pub fn get_donor_total_donated(env: Env, donor: Address) -> i128 {
+        let total_key = DataKey::DonorTotalDonated(donor);
+        env.storage().instance().get(&total_key).unwrap_or(0)
+    }
+
+    /// Get amount donated by a specific address to a campaign in stroops
+    pub fn get_donor_donation(env: Env, donor: Address, campaign_id: u32) -> i128 {
+        let donation_key = DataKey::DonorDonation(donor, campaign_id);
+        env.storage().instance().get(&donation_key).unwrap_or(0)
+    }
+
+    /// Get campaign IDs backed by a specific address
+    pub fn get_donor_backed_campaigns(env: Env, donor: Address) -> Vec<u32> {
+        let backed_key = DataKey::DonorBackedCampaigns(donor);
+        env.storage().instance().get(&backed_key).unwrap_or(Vec::new(&env))
     }
 }
 

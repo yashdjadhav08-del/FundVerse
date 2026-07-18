@@ -1,25 +1,21 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { useCampaigns } from "../hooks/useCampaigns";
+import { useData } from "../context/DataContext";
 import { useWallet } from "../hooks/useWallet";
-import { useEvents } from "../hooks/useEvents";
 import { CampaignCard } from "../components/CampaignCard";
 import { formatXlm } from "../utils/formatAmount";
 
 export const Home: React.FC = () => {
-  const { campaigns, loading } = useCampaigns();
+  const { campaigns, loading } = useData();
   const { isConnected, connect } = useWallet();
-  const { events } = useEvents();
 
   // Get top 3 featured campaigns (open and not expired)
   const featuredCampaigns = campaigns
     .filter((c) => !c.closed)
     .slice(0, 3);
 
-  // Total raised = sum of all DonationReceived events (accurate even after withdrawal resets c.raised)
-  const totalRaisedFromEvents = events
-    .filter((e) => e.type === "DonationReceived")
-    .reduce((acc, e) => acc + (e.data.amount ?? 0), 0);
+  // Total raised = sum of all campaigns' raised amount (fully on-chain)
+  const totalRaised = campaigns.reduce((acc, c) => acc + (c.raised ?? 0), 0);
 
   const activeCampaignsCount = campaigns.filter((c) => !c.closed).length;
 
@@ -73,7 +69,7 @@ export const Home: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="rounded-2xl border border-white/40 dark:border-white/10 bg-white/40 dark:bg-white/5 p-6 text-center backdrop-blur-md shadow-glass-sm">
             <span className="text-3xl font-extrabold text-primary-500 dark:text-primary-400">
-              {formatXlm(totalRaisedFromEvents)}
+              {formatXlm(totalRaised)}
             </span>
             <p className="text-xs text-[#1D1D1F]/50 dark:text-white/50 uppercase tracking-widest mt-2 font-bold">Total Funds Raised</p>
           </div>

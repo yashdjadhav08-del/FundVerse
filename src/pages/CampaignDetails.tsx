@@ -1,12 +1,11 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useWallet } from "../hooks/useWallet";
 import { useTransactions } from "../hooks/useTransactions";
-import { useEvents } from "../hooks/useEvents";
+import { useData } from "../context/DataContext";
 import { useToast } from "../components/ToastProvider";
 import { TransactionStatus } from "../components/TransactionStatus";
 import { ContractService } from "../services/contract";
-import { Campaign } from "../types/campaign";
 import { formatXlm } from "../utils/formatAmount";
 import { truncateAddress } from "../utils/truncateAddress";
 import { formatDate, getDaysLeft, isExpired } from "../utils/formatDate";
@@ -19,34 +18,13 @@ export const CampaignDetails: React.FC = () => {
 
   const { walletAddress, isConnected, connect, refreshBalance } = useWallet();
   const { progress, setProgress, resetProgress } = useTransactions();
-  const { events, refresh: refreshEvents } = useEvents(campaignId);
+  const { campaigns, events, loading, refresh: refreshAllData } = useData();
   const { toast } = useToast();
 
-  const [campaign, setCampaign] = useState<Campaign | null>(null);
-  const [loading, setLoading] = useState(true);
+  const campaign = campaigns.find((c) => c.id === campaignId) || null;
+  const campaignEvents = events.filter((e) => e.campaignId === campaignId);
+
   const [donateAmount, setDonateAmount] = useState("");
-
-  const fetchDetails = useCallback(async () => {
-    try {
-      const data = await ContractService.getCampaign(campaignId);
-      setCampaign(data);
-    } catch (error) {
-      console.error("Failed to load campaign details:", error);
-    } finally {
-      setLoading(false);
-    }
-  }, [campaignId]);
-
-  // Load and setup background sync
-  useEffect(() => {
-    fetchDetails();
-    const intervalId = setInterval(() => {
-      fetchDetails();
-      refreshEvents();
-    }, 4500);
-
-    return () => clearInterval(intervalId);
-  }, [campaignId, fetchDetails, refreshEvents]);
 
   const handleDonate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,8 +43,7 @@ export const CampaignDetails: React.FC = () => {
       await ContractService.donate(walletAddress, campaignId, amount, setProgress);
       toast("Thank you for your donation!", "success");
       setDonateAmount("");
-      fetchDetails();
-      refreshEvents();
+      refreshAllData();
       refreshBalance(); // Update navbar balance immediately
     } catch (err) {
       console.error("Donation failed:", err);
@@ -79,8 +56,7 @@ export const CampaignDetails: React.FC = () => {
     try {
       await ContractService.withdraw(walletAddress, campaignId, setProgress);
       toast("Funds successfully withdrawn to your wallet!", "success");
-      fetchDetails();
-      refreshEvents();
+      refreshAllData();
     } catch (err) {
       console.error("Withdrawal failed:", err);
       toast("Withdrawal failed. Check progress details.", "error");
@@ -92,8 +68,7 @@ export const CampaignDetails: React.FC = () => {
     try {
       await ContractService.closeCampaign(walletAddress, campaignId, setProgress);
       toast("Campaign closed successfully.", "success");
-      fetchDetails();
-      refreshEvents();
+      refreshAllData();
     } catch (err) {
       console.error("Failed to close campaign:", err);
       toast("Closure failed. Check progress details.", "error");
@@ -120,24 +95,22 @@ export const CampaignDetails: React.FC = () => {
     );
   }
 
-  const { owner, title, description, category, goal, raised, closed, deadline, imageUrl } = campaign;
+  const { owner, title, description, category, goal, raised, withdrawable, closed, deadline, imageUrl } = campaign;
   const isOwner = walletAddress && owner.toLowerCase() === walletAddress.toLowerCase();
   
-  const donationEvents = events.filter((e) => e.type === "DonationReceived");
-  const totalRaisedFromEvents = donationEvents.reduce((sum, e) => sum + (e.data.amount ?? 0), 0);
-  const displayRaised = Math.max(raised, totalRaisedFromEvents);
+  const donationEvents = campaignEvents.filter((e) => e.type === "DonationReceived");
 
-  const progressPercent = calculateProgress(displayRaised, goal);
+  const progressPercent = calculateProgress(raised, goal);
   const daysLeft = getDaysLeft(deadline);
   const expired = isExpired(deadline);
-  const goalReached = displayRaised >= goal;
+  const goalReached = raised >= goal;
   const canDonate = !closed && !expired && !goalReached;
   
   // canWithdraw: contract allows withdrawal if goal met OR deadline passed, regardless of closed state
-  // raised == 0 means funds were already withdrawn (contract resets raised to 0 after withdraw)
-  const withdrawEvents = events.filter((e) => e.type === "FundsWithdrawn");
-  const alreadyWithdrawn = withdrawEvents.length > 0 || (raised === 0 && closed && displayRaised > 0);
-  const canWithdraw = isOwner && !alreadyWithdrawn && (displayRaised >= goal || expired) && raised > 0;
+  // withdrawable == 0 means funds were already withdrawn
+  const withdrawEvents = campaignEvents.filter((e) => e.type === "FundsWithdrawn");
+  const alreadyWithdrawn = withdrawEvents.length > 0 || (withdrawable === 0 && closed && raised > 0);
+  const canWithdraw = isOwner && !alreadyWithdrawn && (raised >= goal || expired) && withdrawable > 0;
 
   return (
     <div className="bg-[#F5F5F7] dark:bg-[#060813] min-h-screen text-[#1D1D1F] dark:text-white py-12 relative overflow-hidden">
@@ -239,7 +212,7 @@ export const CampaignDetails: React.FC = () => {
                 <div>
                   <span className="text-xs text-[#1D1D1F]/40 dark:text-white/40 uppercase font-bold">Raised</span>
                   <div className="flex items-baseline gap-2 mt-1">
-                    <span className="text-2xl font-extrabold text-[#1D1D1F] dark:text-white">{formatXlm(displayRaised)}</span>
+                    <span className="text-2xl font-extrabold text-[#1D1D1F] dark:text-white">{formatXlm(raised)}</span>
                     <span className="text-xs text-[#1D1D1F]/50 dark:text-white/50">of {formatXlm(goal)}</span>
                   </div>
                 </div>
@@ -299,7 +272,7 @@ export const CampaignDetails: React.FC = () => {
                       onClick={handleWithdraw}
                       className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold transition-all shadow-md cursor-pointer"
                     >
-                      Withdraw Raised Funds ({formatXlm(raised)})
+                      Withdraw Raised Funds ({formatXlm(withdrawable)})
                     </button>
                   )}
                   
@@ -312,22 +285,22 @@ export const CampaignDetails: React.FC = () => {
                     </button>
                   )}
 
-                  {/* Explicit withdrawn state: either via events or contract (raised==0 && closed) */}
-                  {!canWithdraw && (alreadyWithdrawn || (closed && raised === 0)) && (
+                  {/* Explicit withdrawn state: either via events or contract (withdrawable==0 && closed) */}
+                  {!canWithdraw && (alreadyWithdrawn || (closed && withdrawable === 0)) && (
                     <p className="text-xs text-center text-emerald-600 dark:text-emerald-400 py-2 font-semibold">
                       ✓ Funds successfully withdrawn to your wallet.
                     </p>
                   )}
-                  {/* Campaign closed but funds NOT yet withdrawn (raised > 0 still in contract) */}
-                  {closed && raised > 0 && !canWithdraw && (
+                  {/* Campaign closed but funds NOT yet withdrawn (withdrawable > 0 still in contract) */}
+                  {closed && withdrawable > 0 && !canWithdraw && (
                     <button
                       onClick={handleWithdraw}
                       className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold transition-all shadow-md cursor-pointer"
                     >
-                      Withdraw Raised Funds ({formatXlm(raised)})
+                      Withdraw Raised Funds ({formatXlm(withdrawable)})
                     </button>
                   )}
-                  {!canWithdraw && !alreadyWithdrawn && !(closed && raised === 0) && !closed && (
+                  {!canWithdraw && !alreadyWithdrawn && !(closed && withdrawable === 0) && !closed && (
                     <p className="text-xs text-center text-[#1D1D1F]/40 dark:text-white/40 py-2 leading-relaxed">
                       Withdrawal is available once the target goal is met or the deadline has expired.
                     </p>

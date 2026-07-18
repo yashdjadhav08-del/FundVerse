@@ -56,6 +56,7 @@ fn test_crowdfunding_flow() {
     assert_eq!(campaign.goal, goal);
     assert_eq!(campaign.deadline, deadline);
     assert_eq!(campaign.raised, 0);
+    assert_eq!(campaign.withdrawable, 0);
     assert_eq!(campaign.closed, false);
 
     // 6. Donate to campaign
@@ -69,21 +70,33 @@ fn test_crowdfunding_flow() {
     // Verify updated campaign info
     let campaign = client.get_campaign(&campaign_id);
     assert_eq!(campaign.raised, donation_amount);
+    assert_eq!(campaign.withdrawable, donation_amount);
+
+    // Verify donor statistics after first donation
+    assert_eq!(client.get_donor_total_donated(&donor), 200_000);
+    assert_eq!(client.get_donor_donation(&donor, &campaign_id), 200_000);
+    assert_eq!(client.get_donor_backed_campaigns(&donor), soroban_sdk::vec![&env, campaign_id]);
 
     // Let's donate another 300_000 to meet the goal (total 500_000)
     client.donate(&donor, &campaign_id, &300_000);
     let campaign = client.get_campaign(&campaign_id);
     assert_eq!(campaign.raised, 500_000);
+    assert_eq!(campaign.withdrawable, 500_000);
+
+    // Verify updated donor statistics
+    assert_eq!(client.get_donor_total_donated(&donor), 500_000);
+    assert_eq!(client.get_donor_donation(&donor, &campaign_id), 500_000);
 
     // Now goal is met. Owner should be able to withdraw.
     client.withdraw(&creator, &campaign_id);
     assert_eq!(token_client.balance(&creator), 500_000);
     assert_eq!(token_client.balance(&contract_id), 0);
 
-    // Campaign should be closed and raised reset to 0 to prevent double withdrawal
+    // Campaign should be closed and withdrawable reset to 0, but total raised stays 500_000
     let campaign = client.get_campaign(&campaign_id);
     assert_eq!(campaign.closed, true);
-    assert_eq!(campaign.raised, 0);
+    assert_eq!(campaign.withdrawable, 0);
+    assert_eq!(campaign.raised, 500_000);
 }
 
 #[test]

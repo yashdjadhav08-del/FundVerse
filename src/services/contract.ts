@@ -31,6 +31,7 @@ export class ContractService {
       deadline: Number(raw.deadline),
       imageUrl: raw.image_url.toString(),
       raised: stroopsToXlm(raw.raised),
+      withdrawable: stroopsToXlm(raw.withdrawable),
       closed: !!raw.closed,
     };
   }
@@ -57,7 +58,16 @@ export class ContractService {
       ],
     });
 
-    await TransactionService.executeContractCall(ownerAddress, op, onProgress);
+    const verify = async () => {
+      const list = await this.getCampaigns(1, 200);
+      return list.some(
+        (c) =>
+          c.owner.toLowerCase() === ownerAddress.toLowerCase() &&
+          c.title.trim() === input.title.trim()
+      );
+    };
+
+    await TransactionService.executeContractCall(ownerAddress, op, onProgress, verify);
   }
 
   /**
@@ -69,6 +79,9 @@ export class ContractService {
     amountXlm: number,
     onProgress: (progress: TransactionProgress) => void
   ): Promise<void> {
+    const initialCampaign = await this.getCampaign(campaignId);
+    const initialRaised = initialCampaign.raised;
+
     const op = Operation.invokeContractFunction({
       contract: STELLAR_CONFIG.contractId,
       function: "donate",
@@ -79,7 +92,12 @@ export class ContractService {
       ],
     });
 
-    await TransactionService.executeContractCall(donorAddress, op, onProgress);
+    const verify = async () => {
+      const currentCampaign = await this.getCampaign(campaignId);
+      return currentCampaign.raised > initialRaised;
+    };
+
+    await TransactionService.executeContractCall(donorAddress, op, onProgress, verify);
   }
 
   /**
@@ -99,7 +117,12 @@ export class ContractService {
       ],
     });
 
-    await TransactionService.executeContractCall(ownerAddress, op, onProgress);
+    const verify = async () => {
+      const campaign = await this.getCampaign(campaignId);
+      return campaign.withdrawable === 0 && campaign.closed === true;
+    };
+
+    await TransactionService.executeContractCall(ownerAddress, op, onProgress, verify);
   }
 
   /**
@@ -119,7 +142,12 @@ export class ContractService {
       ],
     });
 
-    await TransactionService.executeContractCall(ownerAddress, op, onProgress);
+    const verify = async () => {
+      const campaign = await this.getCampaign(campaignId);
+      return campaign.closed === true;
+    };
+
+    await TransactionService.executeContractCall(ownerAddress, op, onProgress, verify);
   }
 
   /**
@@ -194,5 +222,62 @@ export class ContractService {
     }
 
     return nativeValue.map((c: any) => this.parseCampaign(c));
+  }
+
+  /**
+   * Helper to simulate a read-only contract call and return the native value.
+   */
+  private static async simulateReadCall(functionName: string, args: any[]): Promise<any> {
+    const op = Operation.invokeContractFunction({
+      contract: STELLAR_CONFIG.contractId,
+      function: functionName,
+      args,
+    });
+    const dummyAccount = new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0");
+    const tx = new TransactionBuilder(dummyAccount, {
+      fee: "100",
+      networkPassphrase: STELLAR_CONFIG.networkPassphrase,
+    })
+      .addOperation(op)
+      .setTimeout(TimeoutInfinite)
+      .build();
+
+    const simResponse = await rpcServer.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(simResponse) || !simResponse.result?.retval) {
+      return null;
+    }
+    return scValToNative(simResponse.result.retval);
+  }
+
+  /**
+   * Returns the total XLM donated by a wallet (in XLM, from on-chain storage).
+   */
+  public static async getDonorTotalDonated(donorAddress: string): Promise<number> {
+    try {
+      const raw = await this.simulateReadCall("get_donor_total_donated", [
+        Address.fromString(donorAddress).toScVal(),
+      ]);
+      if (raw === null || raw === undefined) return 0;
+      return stroopsToXlm(raw);
+    } catch (err) {
+      console.warn("getDonorTotalDonated failed:", err);
+      return 0;
+    }
+  }
+
+  /**
+   * Returns the campaign IDs backed by a wallet (from on-chain storage).
+   */
+  public static async getDonorBackedCampaigns(donorAddress: string): Promise<number[]> {
+    try {
+      const raw = await this.simulateReadCall("get_donor_backed_campaigns", [
+        Address.fromString(donorAddress).toScVal(),
+      ]);
+      if (!Array.isArray(raw)) return [];
+      return raw.map((id: any) => Number(id));
+    } catch (err) {
+      console.warn("getDonorBackedCampaigns failed:", err);
+      return [];
+    }
   }
 }

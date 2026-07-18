@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useWallet } from "../hooks/useWallet";
 import { useTransactions } from "../hooks/useTransactions";
 import { useToast } from "../components/ToastProvider";
+import { useData } from "../context/DataContext";
 import { TransactionStatus } from "../components/TransactionStatus";
 import { ContractService } from "../services/contract";
 import { StellarService } from "../services/stellar";
@@ -14,6 +15,7 @@ export const CreateCampaign: React.FC = () => {
   const { walletAddress, walletBalance, isConnected, connect, refreshBalance } = useWallet();
   const { progress, setProgress, resetProgress } = useTransactions();
   const { toast } = useToast();
+  const { refresh } = useData();
   const navigate = useNavigate();
 
   // Form states
@@ -83,6 +85,9 @@ export const CreateCampaign: React.FC = () => {
         },
         setProgress
       );
+
+      // 3. Clear data context cache and reload all campaigns directly from on-chain
+      await refresh();
 
       toast("Campaign created successfully on Stellar!", "success");
       

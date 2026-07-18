@@ -8,6 +8,7 @@ export interface Campaign {
   deadline: number;   // Timestamp (seconds)
   imageUrl: string;
   raised: number;     // XLM
+  withdrawable: number; // XLM
   closed: boolean;
 }
 

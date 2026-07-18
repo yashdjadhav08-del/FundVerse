@@ -1,18 +1,19 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useWallet } from "../hooks/useWallet";
-import { useCampaigns } from "../hooks/useCampaigns";
-import { useEvents } from "../hooks/useEvents";
+import { useData } from "../context/DataContext";
 import { CampaignCard } from "../components/CampaignCard";
 import { formatXlm } from "../utils/formatAmount";
 import { truncateAddress } from "../utils/truncateAddress";
 import { Link } from "react-router-dom";
+import { ContractService } from "../services/contract";
 
 export const Dashboard: React.FC = () => {
   const { walletAddress, walletBalance, isConnected, connect } = useWallet();
-  const { campaigns, loading: campaignsLoading } = useCampaigns();
-  const { events, loading: eventsLoading } = useEvents();
+  const { campaigns, loading } = useData();
 
   const [activeTab, setActiveTab] = useState<"created" | "backed">("created");
+  const [donorTotalDonated, setDonorTotalDonated] = useState<number>(0);
+  const [backedCampaignIds, setBackedCampaignIds] = useState<Set<number>>(new Set());
 
   // 1. campaigns created by this user
   const myCampaigns = useMemo(() => {
@@ -20,31 +21,50 @@ export const Dashboard: React.FC = () => {
     return campaigns.filter((c) => c.owner.toLowerCase() === walletAddress.toLowerCase());
   }, [campaigns, walletAddress]);
 
-  // 2. Donation history & backing stats
-  const backingStats = useMemo(() => {
-    if (!walletAddress) return { totalDonated: 0, backedCampaignIds: new Set<number>(), list: [] };
+  // 2. Fetch on-chain donor statistics
+  useEffect(() => {
+    let active = true;
+    if (!walletAddress) {
+      setDonorTotalDonated(0);
+      setBackedCampaignIds(new Set());
+      return;
+    }
 
-    const list = events
-      .filter((e) => e.type === "DonationReceived" && e.data.donor.toLowerCase() === walletAddress.toLowerCase());
+    const fetchDonorStats = async () => {
+      try {
+        const [totalDonated, backedIds] = await Promise.all([
+          ContractService.getDonorTotalDonated(walletAddress),
+          ContractService.getDonorBackedCampaigns(walletAddress),
+        ]);
+        if (!active) return;
+        setDonorTotalDonated(totalDonated);
+        setBackedCampaignIds(new Set(backedIds));
+      } catch (err) {
+        console.error("Failed to fetch donor on-chain stats:", err);
+      }
+    };
 
-    const totalDonated = list.reduce((sum, e) => sum + e.data.amount, 0);
-    const backedCampaignIds = new Set(list.map((e) => e.campaignId));
+    fetchDonorStats();
 
-    return { totalDonated, backedCampaignIds, list };
-  }, [events, walletAddress]);
+    return () => {
+      active = false;
+    };
+  }, [walletAddress, campaigns]);
 
   // 3. campaigns backed by this user
   const backedCampaigns = useMemo(() => {
-    return campaigns.filter((c) => backingStats.backedCampaignIds.has(c.id));
-  }, [campaigns, backingStats.backedCampaignIds]);
+    return campaigns.filter((c) => backedCampaignIds.has(c.id));
+  }, [campaigns, backedCampaignIds]);
 
-  // 4. Summarize statistics — use events for accurate totals (c.raised resets to 0 after withdrawal)
+  // 4. Summarize statistics
   const totalRaised = useMemo(() => {
-    const myCampaignIds = new Set(myCampaigns.map((c) => c.id));
-    return events
-      .filter((e) => e.type === "DonationReceived" && myCampaignIds.has(e.campaignId))
-      .reduce((sum, e) => sum + (e.data.amount ?? 0), 0);
-  }, [myCampaigns, events]);
+    return myCampaigns.reduce((sum, c) => sum + (c.raised ?? 0), 0);
+  }, [myCampaigns]);
+
+  // 5. Calculate Withdrawable Balance
+  const totalWithdrawable = useMemo(() => {
+    return myCampaigns.reduce((sum, c) => sum + (c.withdrawable ?? 0), 0);
+  }, [myCampaigns]);
 
   if (!isConnected) {
     return (
@@ -66,7 +86,7 @@ export const Dashboard: React.FC = () => {
     );
   }
 
-  const isLoading = campaignsLoading || eventsLoading;
+  const isLoading = loading;
 
   return (
     <div className="bg-[#F5F5F7] dark:bg-[#060813] min-h-screen text-[#1D1D1F] dark:text-white py-12 relative overflow-hidden">
@@ -105,11 +125,15 @@ export const Dashboard: React.FC = () => {
           </div>
           <div className="rounded-2xl border border-white/40 dark:border-white/10 bg-white/40 dark:bg-white/5 p-6 backdrop-blur-md shadow-glass-sm">
             <span className="text-xs text-[#1D1D1F]/40 dark:text-white/40 uppercase tracking-widest font-bold">Campaigns Backed</span>
-            <p className="text-2xl font-extrabold mt-2 text-[#1D1D1F] dark:text-white">{backingStats.backedCampaignIds.size}</p>
+            <p className="text-2xl font-extrabold mt-2 text-[#1D1D1F] dark:text-white">{backedCampaignIds.size}</p>
           </div>
           <div className="rounded-2xl border border-white/40 dark:border-white/10 bg-white/40 dark:bg-white/5 p-6 backdrop-blur-md shadow-glass-sm">
             <span className="text-xs text-[#1D1D1F]/40 dark:text-white/40 uppercase tracking-widest font-bold">Total Donated</span>
-            <p className="text-2xl font-extrabold mt-2 text-emerald-600 dark:text-emerald-400">{formatXlm(backingStats.totalDonated)}</p>
+            <p className="text-2xl font-extrabold mt-2 text-emerald-600 dark:text-emerald-400">{formatXlm(donorTotalDonated)}</p>
+          </div>
+          <div className="rounded-2xl border border-white/40 dark:border-white/10 bg-white/40 dark:bg-white/5 p-6 backdrop-blur-md shadow-glass-sm">
+            <span className="text-xs text-[#1D1D1F]/40 dark:text-white/40 uppercase tracking-widest font-bold">Withdrawable Balance</span>
+            <p className="text-2xl font-extrabold mt-2 text-primary-500 dark:text-primary-400">{formatXlm(totalWithdrawable)}</p>
           </div>
         </div>
 
