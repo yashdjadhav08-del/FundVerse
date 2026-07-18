@@ -1,0 +1,17 @@
+# Node
+node_modules/
+
+# Vite build output
+dist/
+
+# Rust / Cargo build artifacts
+contracts/fundverse/target/
+
+# Environment secrets
+.env
+.env.local
+.env.*.local
+
+# Editor / OS
+.DS_Store
+Thumbs.db
