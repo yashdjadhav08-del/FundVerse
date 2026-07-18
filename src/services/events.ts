@@ -56,29 +56,45 @@ export class EventsService {
    * "throws error" (startLedger out of range → try smaller window).
    */
   public static async getContractEventsWithFallback(latestLedger: number): Promise<DecodedEvent[]> {
-    // Windows from largest (6 days) to smallest (1 hour) at ~5s/ledger
-    const windows = [120960, 51840, 17280, 8640, 2880, 720];
-
-    for (let i = 0; i < windows.length; i++) {
-      const window = windows[i];
-      const startLedger = Math.max(1, latestLedger - window);
-      try {
-        // Use the throwing private method so we can distinguish error vs empty
-        const events = await this.queryContractEvents(startLedger);
-        console.log(`[Events] Loaded ${events.length} events using window=${window} ledgers (~${Math.round(window*5/3600)}h)`);
-        return events; // SUCCESS — even [] is a valid "no events" result
-      } catch (error: any) {
-        const msg = error?.message || String(error);
-        console.warn(`[Events] Window=${window} rejected by RPC: ${msg.slice(0, 120)}`);
-
-        if (i === windows.length - 1) {
-          console.error("[Events] All windows exhausted. Returning empty event list.");
-          return [];
+    try {
+      // Try 6 days first
+      const preferredStart = Math.max(1, latestLedger - 120960);
+      return await this.queryContractEvents(preferredStart);
+    } catch (error: any) {
+      const errorMsg = error?.message || String(error);
+      console.warn(`[Events] Preferred start ledger failed:`, errorMsg);
+      
+      // Parse the oldest supported ledger sequence from the RPC error message if present
+      // Example format: "start ledger sequence (123) is before oldest ledger (456)"
+      const oldestMatch = errorMsg.match(/oldest\s+ledger\s*\(?(\d+)\)?/i) || 
+                          errorMsg.match(/oldest\s*\(?(\d+)\)?/i);
+      if (oldestMatch && oldestMatch[1]) {
+        const oldestLedger = parseInt(oldestMatch[1], 10);
+        console.log(`[Events] Auto-retrying query starting from oldest supported ledger sequence: ${oldestLedger}`);
+        try {
+          const events = await this.queryContractEvents(oldestLedger);
+          console.log(`[Events] Successfully recovered retry. Loaded ${events.length} events from oldest ledger ${oldestLedger}`);
+          return events;
+        } catch (retryError: any) {
+          console.error("[Events] Retry query failed:", retryError?.message || retryError);
         }
-        // Continue to next smaller window
       }
+      
+      // If we couldn't parse or retry failed, try progressively smaller windows as fallback
+      const windows = [51840, 17280, 8640, 2880, 720];
+      for (const window of windows) {
+        const startLedger = Math.max(1, latestLedger - window);
+        try {
+          const events = await this.queryContractEvents(startLedger);
+          console.log(`[Events] Loaded ${events.length} events using window fallback=${window} ledgers`);
+          return events;
+        } catch (err) {
+          // continue
+        }
+      }
+      
+      return [];
     }
-    return [];
   }
 
   /**
