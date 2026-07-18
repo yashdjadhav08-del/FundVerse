@@ -136,7 +136,8 @@ export const CampaignDetails: React.FC = () => {
   
   // canWithdraw: contract allows withdrawal if goal met OR deadline passed, regardless of closed state
   // raised == 0 means funds were already withdrawn (contract resets raised to 0 after withdraw)
-  const alreadyWithdrawn = raised === 0 && closed;
+  const withdrawEvents = events.filter((e) => e.type === "FundsWithdrawn");
+  const alreadyWithdrawn = withdrawEvents.length > 0 || (raised === 0 && closed && displayRaised > 0);
   const canWithdraw = isOwner && !alreadyWithdrawn && (displayRaised >= goal || expired) && raised > 0;
 
   return (

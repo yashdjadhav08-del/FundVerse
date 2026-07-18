@@ -22,6 +22,7 @@ export class EventsService {
 
   /**
    * Queries Soroban RPC for contract events between startLedger and now.
+   * Retries with progressively smaller windows if the RPC rejects the startLedger.
    */
   public static async getContractEvents(startLedger: number): Promise<DecodedEvent[]> {
     try {
@@ -32,7 +33,7 @@ export class EventsService {
             contractIds: [STELLAR_CONFIG.contractId],
           },
         ],
-        limit: 100,
+        limit: 200,
       });
 
       const decodedEvents: DecodedEvent[] = [];
@@ -44,10 +45,54 @@ export class EventsService {
       }
 
       return decodedEvents;
-    } catch (error) {
-      console.error("Failed to query Soroban events:", error);
+    } catch (error: any) {
+      const errorMsg = error?.message || String(error);
+      console.warn(`getContractEvents failed for startLedger=${startLedger}:`, errorMsg);
+      
+      // Parse the oldest supported ledger sequence from the RPC error message if present
+      // Example format: "start ledger sequence (123) is before oldest ledger (456)"
+      const oldestMatch = errorMsg.match(/oldest\s+ledger\s*\(?(\d+)\)?/i) || 
+                          errorMsg.match(/oldest\s*\(?(\d+)\)?/i);
+      if (oldestMatch && oldestMatch[1]) {
+        const oldestLedger = parseInt(oldestMatch[1], 10);
+        console.log(`Auto-retrying query starting from oldest supported ledger sequence: ${oldestLedger}`);
+        try {
+          const response = await rpcServer.getEvents({
+            startLedger: oldestLedger,
+            filters: [
+              {
+                contractIds: [STELLAR_CONFIG.contractId],
+              },
+            ],
+            limit: 200,
+          });
+
+          const decodedEvents: DecodedEvent[] = [];
+          for (const event of response.events) {
+            const decoded = this.decodeEvent(event);
+            if (decoded) {
+              decodedEvents.push(decoded);
+            }
+          }
+          console.log(`Successfully recovered retry. Loaded ${decodedEvents.length} events from oldest ledger ${oldestLedger}`);
+          return decodedEvents;
+        } catch (retryError: any) {
+          console.error("Retry query failed:", retryError?.message || retryError);
+        }
+      }
+      
       return [];
     }
+  }
+
+  /**
+   * Fetches events using the best available lookback window.
+   */
+  public static async getContractEventsWithFallback(latestLedger: number): Promise<DecodedEvent[]> {
+    // Attempt 6 days window first. If too old, the auto-retry inside getContractEvents
+    // will catch it and query starting from the oldest supported ledger automatically.
+    const preferredStart = Math.max(1, latestLedger - 120960);
+    return await this.getContractEvents(preferredStart);
   }
 
   /**
