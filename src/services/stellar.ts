@@ -30,4 +30,17 @@ export class StellarService {
       return false;
     }
   }
+
+  /**
+   * Funds the given address on Testnet using Friendbot.
+   */
+  public static async fundWithFriendbot(address: string): Promise<boolean> {
+    try {
+      const response = await fetch(`https://friendbot.stellar.org/?addr=${address}`);
+      return response.ok;
+    } catch (error) {
+      console.error("Friendbot funding failed:", error);
+      return false;
+    }
+  }
 }

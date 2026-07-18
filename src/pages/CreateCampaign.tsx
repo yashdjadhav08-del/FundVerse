@@ -5,11 +5,13 @@ import { useTransactions } from "../hooks/useTransactions";
 import { useToast } from "../components/ToastProvider";
 import { TransactionStatus } from "../components/TransactionStatus";
 import { ContractService } from "../services/contract";
+import { StellarService } from "../services/stellar";
 import { CATEGORIES } from "../config/constants";
 import { validateCampaignInput } from "../utils/validators";
+import { truncateAddress } from "../utils/truncateAddress";
 
 export const CreateCampaign: React.FC = () => {
-  const { walletAddress, isConnected, connect } = useWallet();
+  const { walletAddress, walletBalance, isConnected, connect, refreshBalance } = useWallet();
   const { progress, setProgress, resetProgress } = useTransactions();
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -21,11 +23,31 @@ export const CreateCampaign: React.FC = () => {
   const [goal, setGoal] = useState("");
   const [deadline, setDeadline] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  const [funding, setFunding] = useState(false);
+
+  const handleFund = async () => {
+    if (!walletAddress) return;
+    setFunding(true);
+    toast("Requesting testnet XLM from Friendbot...", "info");
+    const success = await StellarService.fundWithFriendbot(walletAddress);
+    if (success) {
+      toast("Account funded successfully with 10,000 XLM!", "success");
+      await refreshBalance();
+    } else {
+      toast("Friendbot funding failed. Please try again.", "error");
+    }
+    setFunding(false);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!walletAddress) {
       toast("Please connect your wallet first.", "warning");
+      return;
+    }
+
+    if (walletBalance === 0 || walletBalance === null) {
+      toast("Your wallet account is unfunded. Please use the Friendbot button to fund it with XLM first.", "warning");
       return;
     }
 
@@ -117,6 +139,32 @@ export const CreateCampaign: React.FC = () => {
             Fill in the details below to deploy your contract campaign on Stellar Testnet.
           </p>
         </div>
+
+        {/* Warning Banner for Unfunded Wallet Account */}
+        {isConnected && (walletBalance === 0 || walletBalance === null) && (
+          <div className="mb-6 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 text-center shadow-sm backdrop-blur-md">
+            <h4 className="text-sm font-bold text-amber-600 dark:text-amber-400">Unfunded Wallet Account Detected</h4>
+            <p className="text-xs text-[#1D1D1F]/70 dark:text-white/70 mt-2 leading-relaxed">
+              Your connected wallet (<code>{truncateAddress(walletAddress || "", 6)}</code>) has 0 XLM. 
+              Stellar requires a minimum balance to pay transaction fees and register sequence numbers.
+            </p>
+            <button
+              type="button"
+              onClick={handleFund}
+              disabled={funding}
+              className="mt-4 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:bg-amber-500/50 text-white text-xs font-bold transition-all shadow-md cursor-pointer flex items-center justify-center gap-2 mx-auto"
+            >
+              {funding ? (
+                <>
+                  <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  Funding...
+                </>
+              ) : (
+                "Fund 10,000 XLM with Friendbot"
+              )}
+            </button>
+          </div>
+        )}
 
         {/* Input Form */}
         <form onSubmit={handleSubmit} className="space-y-6 rounded-2xl border border-white/40 dark:border-white/10 bg-white/40 dark:bg-white/5 p-6 backdrop-blur-md shadow-glass-sm">
