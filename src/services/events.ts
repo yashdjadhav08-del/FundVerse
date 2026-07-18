@@ -21,78 +21,64 @@ export class EventsService {
   }
 
   /**
-   * Queries Soroban RPC for contract events between startLedger and now.
-   * Retries with progressively smaller windows if the RPC rejects the startLedger.
+   * Private raw query that THROWS on RPC error (including out-of-range startLedger).
+   * Callers should catch and retry with a smaller window.
+   */
+  private static async queryContractEvents(startLedger: number): Promise<DecodedEvent[]> {
+    const response = await rpcServer.getEvents({
+      startLedger,
+      filters: [{ contractIds: [STELLAR_CONFIG.contractId] }],
+      limit: 200,
+    });
+    return response.events
+      .map((e) => this.decodeEvent(e))
+      .filter((e): e is DecodedEvent => e !== null);
+  }
+
+  /**
+   * Public method that queries events from startLedger to latest.
+   * Catches errors and returns [] silently (safe wrapper for polling).
    */
   public static async getContractEvents(startLedger: number): Promise<DecodedEvent[]> {
     try {
-      const response = await rpcServer.getEvents({
-        startLedger,
-        filters: [
-          {
-            contractIds: [STELLAR_CONFIG.contractId],
-          },
-        ],
-        limit: 200,
-      });
-
-      const decodedEvents: DecodedEvent[] = [];
-      for (const event of response.events) {
-        const decoded = this.decodeEvent(event);
-        if (decoded) {
-          decodedEvents.push(decoded);
-        }
-      }
-
-      return decodedEvents;
+      return await this.queryContractEvents(startLedger);
     } catch (error: any) {
-      const errorMsg = error?.message || String(error);
-      console.warn(`getContractEvents failed for startLedger=${startLedger}:`, errorMsg);
-      
-      // Parse the oldest supported ledger sequence from the RPC error message if present
-      // Example format: "start ledger sequence (123) is before oldest ledger (456)"
-      const oldestMatch = errorMsg.match(/oldest\s+ledger\s*\(?(\d+)\)?/i) || 
-                          errorMsg.match(/oldest\s*\(?(\d+)\)?/i);
-      if (oldestMatch && oldestMatch[1]) {
-        const oldestLedger = parseInt(oldestMatch[1], 10);
-        console.log(`Auto-retrying query starting from oldest supported ledger sequence: ${oldestLedger}`);
-        try {
-          const response = await rpcServer.getEvents({
-            startLedger: oldestLedger,
-            filters: [
-              {
-                contractIds: [STELLAR_CONFIG.contractId],
-              },
-            ],
-            limit: 200,
-          });
-
-          const decodedEvents: DecodedEvent[] = [];
-          for (const event of response.events) {
-            const decoded = this.decodeEvent(event);
-            if (decoded) {
-              decodedEvents.push(decoded);
-            }
-          }
-          console.log(`Successfully recovered retry. Loaded ${decodedEvents.length} events from oldest ledger ${oldestLedger}`);
-          return decodedEvents;
-        } catch (retryError: any) {
-          console.error("Retry query failed:", retryError?.message || retryError);
-        }
-      }
-      
+      console.warn(`getContractEvents failed for startLedger=${startLedger}:`, error?.message || error);
       return [];
     }
   }
 
   /**
-   * Fetches events using the best available lookback window.
+   * Fetches the maximum available event history by trying progressively smaller
+   * windows until the RPC accepts the startLedger without throwing an error.
+   *
+   * Key: distinguishes "success with empty result" (valid, no events yet) from
+   * "throws error" (startLedger out of range → try smaller window).
    */
   public static async getContractEventsWithFallback(latestLedger: number): Promise<DecodedEvent[]> {
-    // Attempt 6 days window first. If too old, the auto-retry inside getContractEvents
-    // will catch it and query starting from the oldest supported ledger automatically.
-    const preferredStart = Math.max(1, latestLedger - 120960);
-    return await this.getContractEvents(preferredStart);
+    // Windows from largest (6 days) to smallest (1 hour) at ~5s/ledger
+    const windows = [120960, 51840, 17280, 8640, 2880, 720];
+
+    for (let i = 0; i < windows.length; i++) {
+      const window = windows[i];
+      const startLedger = Math.max(1, latestLedger - window);
+      try {
+        // Use the throwing private method so we can distinguish error vs empty
+        const events = await this.queryContractEvents(startLedger);
+        console.log(`[Events] Loaded ${events.length} events using window=${window} ledgers (~${Math.round(window*5/3600)}h)`);
+        return events; // SUCCESS — even [] is a valid "no events" result
+      } catch (error: any) {
+        const msg = error?.message || String(error);
+        console.warn(`[Events] Window=${window} rejected by RPC: ${msg.slice(0, 120)}`);
+
+        if (i === windows.length - 1) {
+          console.error("[Events] All windows exhausted. Returning empty event list.");
+          return [];
+        }
+        // Continue to next smaller window
+      }
+    }
+    return [];
   }
 
   /**

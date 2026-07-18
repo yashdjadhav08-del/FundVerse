@@ -266,8 +266,8 @@ export const CampaignDetails: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-xs text-[#1D1D1F]/40 dark:text-white/40 uppercase font-bold">Time Left</span>
-                    <p className="text-xs font-semibold text-[#1D1D1F]/80 dark:text-white/80 mt-1">
-                      {daysLeft > 0 ? `${daysLeft} days` : "Ended"}
+                    <p className={`text-xs font-semibold mt-1 ${closed ? "text-rose-500" : expired ? "text-amber-500" : "text-[#1D1D1F]/80 dark:text-white/80"}`}>
+                      {closed ? "Closed" : expired ? "Ended" : daysLeft > 1 ? `${daysLeft} days` : daysLeft === 1 ? "1 day" : "Ending today"}
                     </p>
                   </div>
                 </div>
@@ -313,12 +313,22 @@ export const CampaignDetails: React.FC = () => {
                     </button>
                   )}
 
-                  {!canWithdraw && alreadyWithdrawn && (
+                  {/* Explicit withdrawn state: either via events or contract (raised==0 && closed) */}
+                  {!canWithdraw && (alreadyWithdrawn || (closed && raised === 0)) && (
                     <p className="text-xs text-center text-emerald-600 dark:text-emerald-400 py-2 font-semibold">
                       ✓ Funds successfully withdrawn to your wallet.
                     </p>
                   )}
-                  {!canWithdraw && !alreadyWithdrawn && !closed && (
+                  {/* Campaign closed but funds NOT yet withdrawn (raised > 0 still in contract) */}
+                  {closed && raised > 0 && !canWithdraw && (
+                    <button
+                      onClick={handleWithdraw}
+                      className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold transition-all shadow-md cursor-pointer"
+                    >
+                      Withdraw Raised Funds ({formatXlm(raised)})
+                    </button>
+                  )}
+                  {!canWithdraw && !alreadyWithdrawn && !(closed && raised === 0) && !closed && (
                     <p className="text-xs text-center text-[#1D1D1F]/40 dark:text-white/40 py-2 leading-relaxed">
                       Withdrawal is available once the target goal is met or the deadline has expired.
                     </p>
