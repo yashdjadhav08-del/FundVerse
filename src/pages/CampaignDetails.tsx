@@ -40,14 +40,13 @@ export const CampaignDetails: React.FC = () => {
   // Load and setup background sync
   useEffect(() => {
     fetchDetails();
-    
     const intervalId = setInterval(() => {
       fetchDetails();
       refreshEvents();
     }, 4500);
 
     return () => clearInterval(intervalId);
-  }, [fetchDetails, refreshEvents]);
+  }, [campaignId, fetchDetails, refreshEvents]);
 
   const handleDonate = async (e: React.FormEvent) => {
     e.preventDefault();

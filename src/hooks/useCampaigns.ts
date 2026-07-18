@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback } from "react";
 import { Campaign } from "../types/campaign";
 import { ContractService } from "../services/contract";
 import { EventsService } from "../services/events";
-import { DecodedEvent } from "../types/events";
 
 export const useCampaigns = () => {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -16,23 +15,8 @@ export const useCampaigns = () => {
       const latestLedger = await EventsService.getLatestLedger();
       const allEvents = await EventsService.getContractEventsWithFallback(latestLedger);
 
-      // Load locally cached events
-      const cachedEvents = EventsService.getCachedEvents();
-
-      // Merge and deduplicate on-chain and cached events
-      const mergedMap = new Map<string, DecodedEvent>();
-      cachedEvents.forEach((e) => {
-        const key = `${e.type}-${e.campaignId}-${JSON.stringify(e.data)}`;
-        mergedMap.set(key, e);
-      });
-      allEvents.forEach((e) => {
-        const key = `${e.type}-${e.campaignId}-${JSON.stringify(e.data)}`;
-        mergedMap.set(key, e);
-      });
-      const mergedEvents = Array.from(mergedMap.values());
-
       const updatedCampaigns = data.map((c) => {
-        const donationEventsForC = mergedEvents.filter(
+        const donationEventsForC = allEvents.filter(
           (e) => e.type === "DonationReceived" && e.campaignId === c.id
         );
         const totalRaisedFromEvents = donationEventsForC.reduce(

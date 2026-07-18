@@ -10,9 +10,9 @@ export const useEvents = (campaignId?: number) => {
     setLoading(true);
     try {
       const latestLedger = await EventsService.getLatestLedger();
-      // Look back up to 100,000 ledgers (~6 days at 5s/ledger) to capture all historical donations
-      const startLedger = Math.max(1, latestLedger - 100000);
-      const allEvents = await EventsService.getContractEvents(startLedger);
+      // Use fallback mechanism: tries 6d → 3d → 24h → 4h windows
+      // until a working window is found for this RPC node's history
+      const allEvents = await EventsService.getContractEventsWithFallback(latestLedger);
       
       if (campaignId !== undefined) {
         setEvents(allEvents.filter((e) => e.campaignId === campaignId));

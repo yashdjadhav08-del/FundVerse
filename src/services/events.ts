@@ -25,12 +25,41 @@ export class EventsService {
    * Callers should catch and retry with a smaller window.
    */
   private static async queryContractEvents(startLedger: number): Promise<DecodedEvent[]> {
-    const response = await rpcServer.getEvents({
-      startLedger,
-      filters: [{ contractIds: [STELLAR_CONFIG.contractId] }],
-      limit: 200,
-    });
-    return response.events
+    let allEvents: rpc.Api.EventResponse[] = [];
+    let cursor: string | undefined = undefined;
+
+    while (true) {
+      const request: any = {
+        filters: [{ contractIds: [STELLAR_CONFIG.contractId] }],
+        limit: 10000,
+      };
+      
+      if (cursor) {
+        request.cursor = cursor;
+      } else {
+        request.startLedger = startLedger;
+      }
+
+      const response = await rpcServer.getEvents(request);
+
+      if (!response.events || response.events.length === 0) {
+        break;
+      }
+      
+      allEvents.push(...response.events);
+
+      if (response.events.length < 10000) {
+        break;
+      }
+      
+      const lastEvent = response.events[response.events.length - 1];
+      cursor = lastEvent.id;
+      if (!cursor) {
+        break;
+      }
+    }
+
+    return allEvents
       .map((e) => this.decodeEvent(e))
       .filter((e): e is DecodedEvent => e !== null);
   }
@@ -51,9 +80,6 @@ export class EventsService {
   /**
    * Fetches the maximum available event history by trying progressively smaller
    * windows until the RPC accepts the startLedger without throwing an error.
-   *
-   * Key: distinguishes "success with empty result" (valid, no events yet) from
-   * "throws error" (startLedger out of range → try smaller window).
    */
   public static async getContractEventsWithFallback(latestLedger: number): Promise<DecodedEvent[]> {
     try {
@@ -64,9 +90,9 @@ export class EventsService {
       const errorMsg = error?.message || String(error);
       console.warn(`[Events] Preferred start ledger failed:`, errorMsg);
       
-      // Parse the oldest supported ledger sequence from the RPC error message if present
-      // Example format: "start ledger sequence (123) is before oldest ledger (456)"
-      const oldestMatch = errorMsg.match(/oldest\s+ledger\s*\(?(\d+)\)?/i) || 
+      const oldestMatch = errorMsg.match(/range:\s*(\d+)/i) ||
+                          errorMsg.match(/ledger\s+range:\s*(\d+)/i) ||
+                          errorMsg.match(/oldest\s+ledger\s*\(?(\d+)\)?/i) || 
                           errorMsg.match(/oldest\s*\(?(\d+)\)?/i);
       if (oldestMatch && oldestMatch[1]) {
         const oldestLedger = parseInt(oldestMatch[1], 10);
@@ -80,7 +106,6 @@ export class EventsService {
         }
       }
       
-      // If we couldn't parse or retry failed, try progressively smaller windows as fallback
       const windows = [51840, 17280, 8640, 2880, 720];
       for (const window of windows) {
         const startLedger = Math.max(1, latestLedger - window);
@@ -111,7 +136,6 @@ export class EventsService {
       const campaignId = Number(topics[1]);
 
       if (eventTypeSymbol === "created") {
-        // raw Rust value is tuple: (title: String, goal: i128, deadline: u64)
         const [title, goalStroops, deadline] = value;
         return {
           type: "CampaignCreated",
@@ -124,7 +148,6 @@ export class EventsService {
           },
         };
       } else if (eventTypeSymbol === "donate") {
-        // raw Rust value is amount: i128
         return {
           type: "DonationReceived",
           campaignId,
@@ -134,7 +157,6 @@ export class EventsService {
           },
         };
       } else if (eventTypeSymbol === "withdraw") {
-        // raw Rust value is withdrawal_amount: i128
         return {
           type: "FundsWithdrawn",
           campaignId,
