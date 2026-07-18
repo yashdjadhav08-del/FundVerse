@@ -10,8 +10,8 @@ export const useEvents = (campaignId?: number) => {
     setLoading(true);
     try {
       const latestLedger = await EventsService.getLatestLedger();
-      // Query events from the last 2000 ledgers to capture recent donation history
-      const startLedger = Math.max(1, latestLedger - 2000);
+      // Look back up to 100,000 ledgers (~6 days at 5s/ledger) to capture all historical donations
+      const startLedger = Math.max(1, latestLedger - 100000);
       const allEvents = await EventsService.getContractEvents(startLedger);
       
       if (campaignId !== undefined) {

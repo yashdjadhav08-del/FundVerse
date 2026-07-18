@@ -38,10 +38,13 @@ export const Dashboard: React.FC = () => {
     return campaigns.filter((c) => backingStats.backedCampaignIds.has(c.id));
   }, [campaigns, backingStats.backedCampaignIds]);
 
-  // 4. Summarize statistics
+  // 4. Summarize statistics — use events for accurate totals (c.raised resets to 0 after withdrawal)
   const totalRaised = useMemo(() => {
-    return myCampaigns.reduce((sum, c) => sum + c.raised, 0);
-  }, [myCampaigns]);
+    const myCampaignIds = new Set(myCampaigns.map((c) => c.id));
+    return events
+      .filter((e) => e.type === "DonationReceived" && myCampaignIds.has(e.campaignId))
+      .reduce((sum, e) => sum + (e.data.amount ?? 0), 0);
+  }, [myCampaigns, events]);
 
   if (!isConnected) {
     return (

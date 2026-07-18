@@ -89,10 +89,18 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({ campaign }) => {
         {/* Footer Details Action button */}
         <div className="mt-6 border-t border-black/[0.05] dark:border-white/[0.05] pt-4 flex items-center justify-between">
           <div className="flex items-center gap-1.5">
-            <span className="text-xs font-bold text-[#1d1d1f]/80 dark:text-white/80">
-              {daysLeft > 0 ? daysLeft : 0}
-            </span>
-            <span className="text-xs text-[#1d1d1f]/40 dark:text-white/40">days left</span>
+            {closed ? (
+              <span className="text-xs font-bold text-rose-500 dark:text-rose-400">Closed</span>
+            ) : expired ? (
+              <span className="text-xs font-bold text-amber-500 dark:text-amber-400">Ended</span>
+            ) : daysLeft > 0 ? (
+              <>
+                <span className="text-xs font-bold text-[#1d1d1f]/80 dark:text-white/80">{daysLeft}</span>
+                <span className="text-xs text-[#1d1d1f]/40 dark:text-white/40">{daysLeft === 1 ? "day left" : "days left"}</span>
+              </>
+            ) : (
+              <span className="text-xs font-bold text-amber-500 dark:text-amber-400">Ending today</span>
+            )}
           </div>
           <Link
             to={`/campaign/${id}`}
