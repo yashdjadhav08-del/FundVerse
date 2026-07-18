@@ -12,7 +12,24 @@ export const useCampaigns = () => {
     setError(null);
     try {
       const data = await ContractService.getCampaigns();
-      setCampaigns(data);
+      const latestLedger = await EventsService.getLatestLedger();
+      const allEvents = await EventsService.getContractEventsWithFallback(latestLedger);
+
+      const updatedCampaigns = data.map((c) => {
+        const donationEventsForC = allEvents.filter(
+          (e) => e.type === "DonationReceived" && e.campaignId === c.id
+        );
+        const totalRaisedFromEvents = donationEventsForC.reduce(
+          (sum, e) => sum + (e.data.amount ?? 0),
+          0
+        );
+        return {
+          ...c,
+          raised: Math.max(c.raised, totalRaisedFromEvents),
+        };
+      });
+
+      setCampaigns(updatedCampaigns);
     } catch (err: any) {
       setError(err.message || "Failed to fetch campaigns");
     } finally {
@@ -34,11 +51,8 @@ export const useCampaigns = () => {
         try {
           const events = await EventsService.getContractEvents(startLedger);
           if (events.length > 0) {
-            // Update campaigns state if new contract events are detected
-            const updatedData = await ContractService.getCampaigns();
-            if (active) {
-              setCampaigns(updatedData);
-            }
+            // Update campaigns state with latest events data
+            await fetchCampaigns();
             // Increment ledger range
             const currentLedger = await EventsService.getLatestLedger();
             startLedger = currentLedger + 1;

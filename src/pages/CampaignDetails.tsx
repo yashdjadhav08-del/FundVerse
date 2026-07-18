@@ -123,17 +123,21 @@ export const CampaignDetails: React.FC = () => {
 
   const { owner, title, description, category, goal, raised, closed, deadline, imageUrl } = campaign;
   const isOwner = walletAddress && owner.toLowerCase() === walletAddress.toLowerCase();
-  const progressPercent = calculateProgress(raised, goal);
+  
+  const donationEvents = events.filter((e) => e.type === "DonationReceived");
+  const totalRaisedFromEvents = donationEvents.reduce((sum, e) => sum + (e.data.amount ?? 0), 0);
+  const displayRaised = Math.max(raised, totalRaisedFromEvents);
+
+  const progressPercent = calculateProgress(displayRaised, goal);
   const daysLeft = getDaysLeft(deadline);
   const expired = isExpired(deadline);
-  const goalReached = raised >= goal;
+  const goalReached = displayRaised >= goal;
   const canDonate = !closed && !expired && !goalReached;
   
   // canWithdraw: contract allows withdrawal if goal met OR deadline passed, regardless of closed state
   // raised == 0 means funds were already withdrawn (contract resets raised to 0 after withdraw)
   const alreadyWithdrawn = raised === 0 && closed;
-  const canWithdraw = isOwner && !alreadyWithdrawn && (raised >= goal || expired) && raised > 0;
-  const donationEvents = events.filter((e) => e.type === "DonationReceived");
+  const canWithdraw = isOwner && !alreadyWithdrawn && (displayRaised >= goal || expired) && raised > 0;
 
   return (
     <div className="bg-[#F5F5F7] dark:bg-[#060813] min-h-screen text-[#1D1D1F] dark:text-white py-12 relative overflow-hidden">
@@ -235,7 +239,7 @@ export const CampaignDetails: React.FC = () => {
                 <div>
                   <span className="text-xs text-[#1D1D1F]/40 dark:text-white/40 uppercase font-bold">Raised</span>
                   <div className="flex items-baseline gap-2 mt-1">
-                    <span className="text-2xl font-extrabold text-[#1D1D1F] dark:text-white">{formatXlm(raised)}</span>
+                    <span className="text-2xl font-extrabold text-[#1D1D1F] dark:text-white">{formatXlm(displayRaised)}</span>
                     <span className="text-xs text-[#1D1D1F]/50 dark:text-white/50">of {formatXlm(goal)}</span>
                   </div>
                 </div>
