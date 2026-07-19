@@ -31,9 +31,6 @@ export const Footer: React.FC = () => {
         </div>
 
         <div className="mt-8 border-t border-black/[0.05] dark:border-white/[0.05] pt-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="text-[10px] text-[#1d1d1f]/40 dark:text-white/40">
-            © {new Date().getFullYear()} FundVerse. All rights reserved. Built for Stellar Journey to Mastery Level 2.
-          </p>
           <div className="flex items-center gap-2">
             <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
             <span className="text-[10px] text-[#1d1d1f]/50 dark:text-white/50 font-medium">Stellar Testnet Status: Active</span>

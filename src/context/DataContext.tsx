@@ -28,19 +28,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const startLedgerRef = useRef<number>(0);
 
-  const fetchAllData = useCallback(async () => {
+  const fetchAllData = useCallback(async (): Promise<number> => {
     try {
+      const latest = await EventsService.getLatestLedger();
       const [fetchedCampaigns, fetchedEvents] = await Promise.all([
         ContractService.getCampaigns(),
-        EventsService.getContractEventsWithFallback(await EventsService.getLatestLedger()),
+        EventsService.getContractEventsWithFallback(latest),
       ]);
 
       setCampaigns(fetchedCampaigns);
       setEvents(fetchedEvents);
       setError(null);
+      return latest;
     } catch (err: any) {
       console.error("Failed to fetch initial data:", err);
       setError(err.message || "Failed to load decentralized data");
+      throw err;
     } finally {
       setLoading(false);
     }
@@ -51,21 +54,33 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let timerId: NodeJS.Timeout;
 
     const init = async () => {
-      // 1. Fetch initial state
-      await fetchAllData();
-      if (!active) return;
+      let latestFetched: number;
+      try {
+        // 1. Fetch initial state
+        latestFetched = await fetchAllData();
+      } catch (err) {
+        try {
+          latestFetched = await EventsService.getLatestLedger();
+        } catch (fallbackErr) {
+          latestFetched = 1;
+        }
+      }
       
-      startLedgerRef.current = await EventsService.getLatestLedger();
+      if (!active) return;
+      startLedgerRef.current = latestFetched + 1;
 
       // 2. Poll for new events and trigger refetch
       const poll = async () => {
         if (!active) return;
         try {
-          const newEvents = await EventsService.getContractEvents(startLedgerRef.current);
-          if (newEvents.length > 0) {
-            // New events detected! Refetch everything to ensure UI is in absolute sync with blockchain
-            await fetchAllData();
-            startLedgerRef.current = await EventsService.getLatestLedger() + 1;
+          const currentLatest = await EventsService.getLatestLedger();
+          if (currentLatest >= startLedgerRef.current) {
+            const newEvents = await EventsService.getContractEvents(startLedgerRef.current);
+            if (newEvents.length > 0) {
+              // New events detected! Refetch everything to ensure UI is in absolute sync with blockchain
+              const latestFetchedAfterPoll = await fetchAllData();
+              startLedgerRef.current = latestFetchedAfterPoll + 1;
+            }
           }
         } catch (e) {
           console.warn("Event polling error in DataContext:", e);
@@ -88,7 +103,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [fetchAllData]);
 
   return (
-    <DataContext.Provider value={{ campaigns, events, loading, error, refresh: fetchAllData }}>
+    <DataContext.Provider value={{ campaigns, events, loading, error, refresh: async () => { await fetchAllData(); } }}>
       {children}
     </DataContext.Provider>
   );

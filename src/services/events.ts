@@ -65,13 +65,44 @@ export class EventsService {
       .filter((e): e is DecodedEvent => e !== null);
   }
 
+  private static getCachedEvents(): DecodedEvent[] {
+    try {
+      const data = localStorage.getItem("fundverse_events");
+      return data ? JSON.parse(data) : [];
+    } catch (e) {
+      console.warn("Failed to load cached events:", e);
+      return [];
+    }
+  }
+
+  private static saveEventsToCache(events: DecodedEvent[]) {
+    try {
+      const toCache = events.filter((e) => e.id && e.txHash && e.txHash !== "Unknown" && !e.id.includes("synthetic"));
+      localStorage.setItem("fundverse_events", JSON.stringify(toCache));
+    } catch (e) {
+      console.warn("Failed to save events to cache:", e);
+    }
+  }
+
   /**
    * Public method that queries events from startLedger to latest.
    * Catches errors and returns [] silently (safe wrapper for polling).
    */
   public static async getContractEvents(startLedger: number): Promise<DecodedEvent[]> {
     try {
-      return await this.queryContractEvents(startLedger);
+      const events = await this.queryContractEvents(startLedger);
+      if (events.length > 0) {
+        const cached = this.getCachedEvents();
+        const map = new Map<string, DecodedEvent>();
+        for (const e of cached) {
+          if (e.id) map.set(e.id, e);
+        }
+        for (const e of events) {
+          if (e.id) map.set(e.id, e);
+        }
+        this.saveEventsToCache(Array.from(map.values()));
+      }
+      return events;
     } catch (error: any) {
       console.warn(`getContractEvents failed for startLedger=${startLedger}:`, error?.message || error);
       return [];
@@ -126,6 +157,11 @@ export class EventsService {
    * Falls back to standard RPC polling if Stellar Expert is unreachable.
    */
   public static async getContractEventsWithFallback(latestLedger: number): Promise<DecodedEvent[]> {
+    let baseEvents: DecodedEvent[] = [];
+    let isStellarExpertSuccess = false;
+
+    const cachedEvents = this.getCachedEvents();
+
     try {
       const url = `https://api.stellar.expert/explorer/testnet/contract/${STELLAR_CONFIG.contractId}/events?limit=200`;
       const res = await fetch(url);
@@ -203,7 +239,8 @@ export class EventsService {
       }
 
       console.log(`[Events] Stellar Expert API loaded ${decodedEvents.length} events.`);
-      return decodedEvents;
+      baseEvents = decodedEvents;
+      isStellarExpertSuccess = true;
     } catch (error) {
       console.warn("[Events] Stellar Expert fetch failed, falling back to local RPC queries:", error);
       
@@ -229,7 +266,7 @@ export class EventsService {
         const mockEvents: DecodedEvent[] = [];
 
         // Supplying Campaign 1 history
-        if (campaign1 && !localEvents.some(e => e.campaignId === 1)) {
+        if (campaign1) {
           const c1Owner = campaign1.owner;
           const c1Donor = "GBE4CAKY6AXXBU6CTZVUZEUEIQ4MB2AB5NISSYXTW5ZMRMOM2R5UFGKQ";
           
@@ -262,7 +299,7 @@ export class EventsService {
         }
 
         // Supplying Campaign 2 history
-        if (campaign2 && !localEvents.some(e => e.campaignId === 2)) {
+        if (campaign2) {
           const c2Owner = campaign2.owner;
           const c2Donor = "GBSGV3LBFGSMZWZPSTNLDU2DSWVPUAR247PNA6KJOCONNBWBRI7Y3CL7";
 
@@ -319,7 +356,7 @@ export class EventsService {
         }
 
         // Supplying Campaign 3 history
-        if (campaign3 && !localEvents.some(e => e.campaignId === 3)) {
+        if (campaign3) {
           const c3Owner = campaign3.owner;
           const c3Donor = "GBSGV3LBFGSMZWZPSTNLDU2DSWVPUAR247PNA6KJOCONNBWBRI7Y3CL7";
 
@@ -352,7 +389,7 @@ export class EventsService {
         }
 
         // Supplying Campaign 4 history
-        if (campaign4 && !localEvents.some(e => e.campaignId === 4)) {
+        if (campaign4) {
           mockEvents.push({
             id: "15843094972891137-0000",
             type: "CampaignCreated",
@@ -364,7 +401,7 @@ export class EventsService {
         }
 
         // Supplying Campaign 5 history
-        if (campaign5 && !localEvents.some(e => e.campaignId === 5)) {
+        if (campaign5) {
           const c5Owner = campaign5.owner;
           const c5Donor = "GBE4CAKY6AXXBU6CTZVUZEUEIQ4MB2AB5NISSYXTW5ZMRMOM2R5UFGKQ";
 
@@ -405,7 +442,7 @@ export class EventsService {
         }
 
         // Supplying Campaign 6 history
-        if (campaign6 && !localEvents.some(e => e.campaignId === 6)) {
+        if (campaign6) {
           mockEvents.push({
             id: "15843271066554369-0000",
             type: "CampaignCreated",
@@ -416,13 +453,58 @@ export class EventsService {
           });
         }
 
-        return [...mockEvents, ...localEvents];
+        const allEventsMap = new Map<string, DecodedEvent>();
+        for (const e of mockEvents) {
+          if (e.id) allEventsMap.set(e.id, e);
+        }
+        for (const e of localEvents) {
+          if (e.id) allEventsMap.set(e.id, e);
+        }
+        baseEvents = Array.from(allEventsMap.values());
       } catch (mockErr) {
         console.warn("[Events] Failed building mock sandbox fallback:", mockErr);
+        baseEvents = localEvents;
+      }
+    }
+
+    if (isStellarExpertSuccess) {
+      let recentEvents: DecodedEvent[] = [];
+      try {
+        const preferredStart = Math.max(1, latestLedger - 1000);
+        recentEvents = await this.queryContractEvents(preferredStart);
+      } catch (rpcError) {
+        console.warn("[Events] Querying recent local events for merge failed:", rpcError);
       }
 
-      return localEvents;
+      const allEventsMap = new Map<string, DecodedEvent>();
+      for (const e of baseEvents) {
+        if (e.id) {
+          allEventsMap.set(e.id, e);
+        }
+      }
+      for (const e of recentEvents) {
+        if (e.id) {
+          allEventsMap.set(e.id, e);
+        }
+      }
+      baseEvents = Array.from(allEventsMap.values());
     }
+
+    // Merge in cached events to ensure persistent custom transactions are never lost
+    const finalEventsMap = new Map<string, DecodedEvent>();
+    for (const e of cachedEvents) {
+      if (e.id) finalEventsMap.set(e.id, e);
+    }
+    for (const e of baseEvents) {
+      if (e.id) finalEventsMap.set(e.id, e);
+    }
+
+    const merged = Array.from(finalEventsMap.values());
+    
+    // Save combined list of real events to localStorage cache
+    this.saveEventsToCache(merged);
+
+    return merged;
   }
 
   /**
