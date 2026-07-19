@@ -235,25 +235,9 @@ http://localhost:5173
 
 ---
 
-# 🌟 Future Improvements
-
-- Campaign Comments
-- Campaign Updates
-- NFT Reward Badges
-- IPFS Image Storage
-- Email Notifications
-- Mobile Application
-- Analytics Dashboard
-- Campaign Sharing
-- Multi-language Support
-
----
-
 # 👨‍💻 Author
 
 ## **Yash Jadhav**
-
-Blockchain Developer | Full Stack Developer
 
 **GitHub:**  
 https://github.com/yashdjadhav08-del
