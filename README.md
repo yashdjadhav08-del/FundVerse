@@ -14,7 +14,7 @@
 
 ## 🌐 Live Demo
 
-**Website:** *(Add your deployed Vercel URL here)*
+**Website:** *(https://fundverse-stellar.vercel.app)*
 
 ---
 
