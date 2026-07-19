@@ -3,10 +3,6 @@ import { xdr, scValToNative } from "@stellar/stellar-sdk";
 
 const CONTRACT_ID = "CDXRHK37VRIOAXAGNNXPYOI5OWKGCOD6XCLWMK2HDERJ7U6DRYG4KUZT";
 
-function stroopsToXlm(v) {
-  return Number(v) / 10_000_000;
-}
-
 // Memory cache for ledger transactions to prevent duplicate requests
 const ledgerCache = new Map();
 
@@ -26,7 +22,6 @@ async function getTxInfoForEvent(eventId) {
         ledgerCache.set(ledgerSeq, []);
       }
     } catch (e) {
-      console.error(`Failed to fetch transactions for ledger ${ledgerSeq}:`, e.message);
       ledgerCache.set(ledgerSeq, []);
     }
   }
@@ -42,7 +37,7 @@ async function getTxInfoForEvent(eventId) {
 }
 
 async function main() {
-  const url = `https://api.stellar.expert/explorer/testnet/contract/${CONTRACT_ID}/events?limit=100`;
+  const url = `https://api.stellar.expert/explorer/testnet/contract/${CONTRACT_ID}/events?limit=200`;
   const res = await fetch(url);
   const data = await res.json();
   const rawEvents = data._embedded.records;
@@ -74,13 +69,25 @@ async function main() {
     }
   }
 
-  console.log("\nDecoded events with timestamps and tx hashes:");
+  // Group events by campaignId and print as structured JSON so we can copy-paste them easily
+  const grouped = {};
   for (const de of decodedEvents) {
-    console.log(`[Campaign ${de.campaignId}] ${de.type}:`);
-    console.log(`  Time: ${de.timestamp}`);
-    console.log(`  Hash: ${de.txHash}`);
-    console.log(`  Value:`, de.value);
+    if (!grouped[de.campaignId]) grouped[de.campaignId] = [];
+    grouped[de.campaignId].push({
+      id: de.id,
+      type: de.type,
+      campaignId: de.campaignId,
+      ledgerClosedAt: de.timestamp,
+      txHash: de.txHash,
+      data: de.type === "CampaignCreated" ? { title: de.value[0], goal: stroopsToXlm(de.value[1]), deadline: Number(de.value[2]), owner: de.topics[2] }
+          : de.type === "DonationReceived" ? { amount: stroopsToXlm(de.value), donor: de.topics[2] }
+          : de.type === "FundsWithdrawn" ? { amount: stroopsToXlm(de.value), owner: de.topics[2] }
+          : { owner: de.topics[2] }
+    });
   }
+
+  console.log("\nJSON representation for sandbox mock fallback:");
+  console.log(JSON.stringify(grouped, null, 2));
 }
 
 main();

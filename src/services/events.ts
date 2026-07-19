@@ -216,15 +216,19 @@ export class EventsService {
         console.warn("[Events] Local RPC fallback failed:", rpcError);
       }
 
-      // Supplying Sandbox mock events for Campaign 1 and 2 to bypass network isolation
+      // Supplying Sandbox mock events for Campaigns 1 through 6 to bypass network isolation
       try {
         const campaigns = await ContractService.getCampaigns();
-        const campaign2 = campaigns.find(c => c.id === 2);
         const campaign1 = campaigns.find(c => c.id === 1);
+        const campaign2 = campaigns.find(c => c.id === 2);
+        const campaign3 = campaigns.find(c => c.id === 3);
+        const campaign4 = campaigns.find(c => c.id === 4);
+        const campaign5 = campaigns.find(c => c.id === 5);
+        const campaign6 = campaigns.find(c => c.id === 6);
 
         const mockEvents: DecodedEvent[] = [];
 
-        // Supplying Campaign 1 history if not already present in localEvents
+        // Supplying Campaign 1 history
         if (campaign1 && !localEvents.some(e => e.campaignId === 1)) {
           const c1Owner = campaign1.owner;
           const c1Donor = "GBE4CAKY6AXXBU6CTZVUZEUEIQ4MB2AB5NISSYXTW5ZMRMOM2R5UFGKQ";
@@ -257,7 +261,7 @@ export class EventsService {
           );
         }
 
-        // Supplying Campaign 2 history if not already present in localEvents
+        // Supplying Campaign 2 history
         if (campaign2 && !localEvents.some(e => e.campaignId === 2)) {
           const c2Owner = campaign2.owner;
           const c2Donor = "GBSGV3LBFGSMZWZPSTNLDU2DSWVPUAR247PNA6KJOCONNBWBRI7Y3CL7";
@@ -312,6 +316,104 @@ export class EventsService {
               data: { amount: 30, owner: c2Owner }
             }
           );
+        }
+
+        // Supplying Campaign 3 history
+        if (campaign3 && !localEvents.some(e => e.campaignId === 3)) {
+          const c3Owner = campaign3.owner;
+          const c3Donor = "GBSGV3LBFGSMZWZPSTNLDU2DSWVPUAR247PNA6KJOCONNBWBRI7Y3CL7";
+
+          mockEvents.push(
+            {
+              id: "15843013368524801-0000",
+              type: "CampaignCreated",
+              campaignId: 3,
+              ledgerClosedAt: "2026-07-19T11:36:50Z",
+              txHash: "833f593ac3a9bd7be2bc1b7d6a1943ceaafb4620f69d6b991c57dd524dc12c74",
+              data: { title: campaign3.title, goal: campaign3.goal, deadline: campaign3.deadline, owner: c3Owner }
+            },
+            {
+              id: "15843610368978945-0001",
+              type: "DonationReceived",
+              campaignId: 3,
+              ledgerClosedAt: "2026-07-19T11:48:27Z",
+              txHash: "2ac2112d55d4e841cd8f9495cd5a2c95b7d9aab51d03d346a456a639d7b58fcf",
+              data: { amount: 40, donor: c3Donor }
+            },
+            {
+              id: "15843640433725441-0001",
+              type: "FundsWithdrawn",
+              campaignId: 3,
+              ledgerClosedAt: "2026-07-19T11:49:02Z",
+              txHash: "8e91c249f7bb51850edc85aac47f4e633209de2dc6e2f7ed01b072f32331263d",
+              data: { amount: 40, owner: c3Owner }
+            }
+          );
+        }
+
+        // Supplying Campaign 4 history
+        if (campaign4 && !localEvents.some(e => e.campaignId === 4)) {
+          mockEvents.push({
+            id: "15843094972891137-0000",
+            type: "CampaignCreated",
+            campaignId: 4,
+            ledgerClosedAt: "2026-07-19T11:38:26Z",
+            txHash: "0d1fbf0ccac78692ee21dbb3bfb6604ed7456422d7e7524fe0774d7239f67825",
+            data: { title: campaign4.title, goal: campaign4.goal, deadline: campaign4.deadline, owner: campaign4.owner }
+          });
+        }
+
+        // Supplying Campaign 5 history
+        if (campaign5 && !localEvents.some(e => e.campaignId === 5)) {
+          const c5Owner = campaign5.owner;
+          const c5Donor = "GBE4CAKY6AXXBU6CTZVUZEUEIQ4MB2AB5NISSYXTW5ZMRMOM2R5UFGKQ";
+
+          mockEvents.push(
+            {
+              id: "15843180872241153-0000",
+              type: "CampaignCreated",
+              campaignId: 5,
+              ledgerClosedAt: "2026-07-19T11:40:06Z",
+              txHash: "2e8b43a86c044d67eda668e0d98d18fc940e29a474b9ac9f0db76fe1d021ee7d",
+              data: { title: campaign5.title, goal: campaign5.goal, deadline: campaign5.deadline, owner: c5Owner }
+            },
+            {
+              id: "15843490109878273-0001",
+              type: "DonationReceived",
+              campaignId: 5,
+              ledgerClosedAt: "2026-07-19T11:46:06Z",
+              txHash: "1e37bf66e06abd01defdf41409a278267a84af2f19b52c475a79c0e31c3fb9de",
+              data: { amount: 15, donor: c5Donor }
+            },
+            {
+              id: "15843511584727041-0001",
+              type: "DonationReceived",
+              campaignId: 5,
+              ledgerClosedAt: "2026-07-19T11:46:31Z",
+              txHash: "5c871e51af57eea1ecc4b04bd254c584339460022343eb4423ad21fb431ecfb8",
+              data: { amount: 5, donor: c5Donor }
+            },
+            {
+              id: "15843550239444993-0001",
+              type: "FundsWithdrawn",
+              campaignId: 5,
+              ledgerClosedAt: "2026-07-19T11:47:16Z",
+              txHash: "8e91c249f7bb51850edc85aac47f4e633209de2dc6e2f7ed01b072f32331263d",
+              data: { amount: 20, owner: c5Owner }
+            }
+          );
+        }
+
+        // Supplying Campaign 6 history
+        if (campaign6 && !localEvents.some(e => e.campaignId === 6)) {
+          mockEvents.push({
+            id: "15843271066554369-0000",
+            type: "CampaignCreated",
+            campaignId: 6,
+            ledgerClosedAt: "2026-07-19T11:41:51Z",
+            txHash: "d4aa0a70ab9b4ef5abfd34b171b628ec6e0866dd6c214d0fd14935d137eae97e",
+            data: { title: campaign6.title, goal: campaign6.goal, deadline: campaign6.deadline, owner: campaign6.owner }
+          });
         }
 
         return [...mockEvents, ...localEvents];

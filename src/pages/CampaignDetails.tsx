@@ -309,9 +309,15 @@ export const CampaignDetails: React.FC = () => {
                           {/* Wallet */}
                           {item.wallet && (
                             <div className="flex items-center gap-1.5 text-[12px]">
-                              <span className="font-mono font-semibold text-emerald-500 dark:text-emerald-400">
+                              <a
+                                href={`https://stellar.expert/explorer/testnet/account/${item.wallet}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-mono font-semibold text-emerald-500 dark:text-emerald-400 hover:underline hover:text-emerald-600 dark:hover:text-emerald-300 transition-colors"
+                                title={item.wallet}
+                              >
                                 {truncateAddress(item.wallet, 6)}
-                              </span>
+                              </a>
                               <span className="text-[#1D1D1F]/35 dark:text-white/30 text-[11px]">
                                 ({isCreated ? "creator" : isDonation ? "donor" : "owner"})
                               </span>
