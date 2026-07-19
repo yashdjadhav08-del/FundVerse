@@ -83,15 +83,16 @@ export const CampaignDetails: React.FC = () => {
     // -----------------------------------------------------------------------
     // SYNTHETIC FALLBACK: if there are NO events (events purged from RPC node
     // after ~36hr retention window), reconstruct activity from campaign state.
-    // Every value is still from the blockchain — just read from contract storage
-    // rather than from events.
+    // Every value is still from the blockchain — just read from contract storage.
     // -----------------------------------------------------------------------
     if (list.length === 0 && campaign) {
       const { owner, raised, goal: g, withdrawable, closed } = campaign;
-      // Campaign was created (always true if we have it)
+
+      // Campaign was created (always true if we have it).
+      // We don't know the exact creation time, but deadline is on-chain.
       list.push({ type: "CampaignCreated", wallet: owner, synthetic: true });
 
-      // Funds were raised
+      // Funds were raised — show total raised as a single aggregate entry
       if (raised > 0) {
         list.push({ type: "DonationReceived", amount: raised, synthetic: true });
       }
@@ -106,7 +107,7 @@ export const CampaignDetails: React.FC = () => {
         list.push({ type: "FundsWithdrawn", wallet: owner, amount: raised, synthetic: true });
       }
 
-      // Closed (without withdrawal e.g. close_campaign)
+      // Closed (without full withdrawal e.g. close_campaign with no funds)
       if (closed && (withdrawable > 0 || raised === 0)) {
         list.push({ type: "CampaignClosed", wallet: owner, synthetic: true });
       }
@@ -264,7 +265,7 @@ export const CampaignDetails: React.FC = () => {
               <h3 className="text-lg font-bold mb-6 font-sans border-b border-black/[0.05] dark:border-white/[0.05] pb-2">Campaign Activity</h3>
 
               {activityItems.length > 0 ? (
-                <div className="relative border-l-2 border-primary-500/20 dark:border-primary-400/20 pl-6 space-y-6">
+                <div className="relative border-l-2 border-white/20 dark:border-white/10 pl-6 space-y-6">
                   {activityItems.map((item, idx) => {
                     const isCreated   = item.type === "CampaignCreated";
                     const isDonation  = item.type === "DonationReceived";
@@ -273,52 +274,64 @@ export const CampaignDetails: React.FC = () => {
                     const isClosed    = item.type === "CampaignClosed";
                     const isSynthetic = !!(item as any).synthetic;
 
-                    const dotColor = isGoal ? "bg-amber-400" : isWithdrawn ? "bg-emerald-400" : isClosed ? "bg-rose-400" : isDonation ? "bg-primary-500" : "bg-sky-400";
+                    // Dot color matches label color
+                    const dotColor = isGoal      ? "bg-amber-400"
+                                   : isWithdrawn ? "bg-emerald-400"
+                                   : isClosed    ? "bg-rose-400"
+                                   : isDonation  ? "bg-blue-400"
+                                   : "bg-sky-400";
+
+                    // Label color — matches screenshot exactly
+                    const labelColor = isGoal      ? "text-amber-400"
+                                     : isWithdrawn ? "text-yellow-300 dark:text-yellow-300"
+                                     : isClosed    ? "text-rose-400"
+                                     : isDonation  ? "text-blue-400"
+                                     : "text-sky-400";
+
+                    const label = isCreated   ? "Campaign Created"
+                                : isDonation  ? "Donation Received"
+                                : isGoal      ? "🎯 Goal Reached"
+                                : isWithdrawn ? "Funds Withdrawn"
+                                :               "Campaign Closed";
 
                     return (
                       <div key={idx} className="relative">
                         {/* Timeline dot */}
-                        <div className={`absolute -left-[31px] top-2 w-3 h-3 rounded-full border-2 border-white dark:border-[#060813] shadow-sm ${dotColor}`} />
+                        <div className={`absolute -left-[31px] top-1.5 w-3 h-3 rounded-full border-2 border-white dark:border-[#060813] shadow-sm ${dotColor}`} />
 
-                        <div className="rounded-xl border border-black/[0.05] dark:border-white/[0.05] bg-white/50 dark:bg-white/[0.03] p-4 space-y-2">
-                          {/* Event type header */}
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className={`text-xs font-bold uppercase tracking-widest px-2 py-0.5 rounded-full ${
-                              isCreated   ? "bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400" :
-                              isDonation  ? "bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400" :
-                              isGoal      ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" :
-                              isWithdrawn ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400" :
-                                            "bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400"
-                            }`}>
-                              {isCreated ? "Campaign Created" : isDonation ? "Donation Received" : isGoal ? "🎯 Goal Reached" : isWithdrawn ? "Funds Withdrawn" : "Campaign Closed"}
+                        <div className="space-y-1.5">
+                          {/* Event label row */}
+                          <div className="flex items-center gap-2">
+                            <span className={`text-[11px] font-extrabold uppercase tracking-wider ${labelColor}`}>
+                              {label}
                             </span>
                             {isSynthetic && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-black/5 dark:bg-white/5 text-[#1D1D1F]/40 dark:text-white/30 border border-black/5 dark:border-white/5" title="Reconstructed from blockchain state (raw events expired from node)">
-                                from chain state
+                              <span
+                                title="Reconstructed from on-chain contract state. Raw event logs have expired from the RPC node (~36hr retention)."
+                                className="text-[10px] text-[#1D1D1F]/30 dark:text-white/20 cursor-help select-none"
+                              >
+                                ℹ️
                               </span>
                             )}
                           </div>
 
                           {/* Wallet */}
                           {item.wallet && (
-                            <div className="flex items-center gap-2 text-xs text-[#1D1D1F]/60 dark:text-white/50">
-                              <span>👤</span>
-                              <span className="font-mono font-semibold text-[#1D1D1F] dark:text-white">
+                            <div className="flex items-center gap-1.5 text-[12px]">
+                              <span className="font-mono font-semibold text-emerald-500 dark:text-emerald-400">
                                 {truncateAddress(item.wallet, 6)}
                               </span>
-                              <span className="text-[#1D1D1F]/30 dark:text-white/30">
-                                {isCreated ? "(creator)" : isDonation ? "(donor)" : "(owner)"}
+                              <span className="text-[#1D1D1F]/35 dark:text-white/30 text-[11px]">
+                                ({isCreated ? "creator" : isDonation ? "donor" : "owner"})
                               </span>
                             </div>
                           )}
 
                           {/* Amount */}
                           {item.amount !== undefined && (
-                            <div className="flex items-center gap-2 text-xs">
-                              <span>💰</span>
-                              <span className={`font-extrabold ${
-                                isWithdrawn ? "text-emerald-600 dark:text-emerald-400" : "text-primary-600 dark:text-primary-400"
-                              }`}>
+                            <div className="flex items-center gap-1.5 text-[13px]">
+                              <span className="text-sm">💰</span>
+                              <span className={`font-extrabold ${isWithdrawn ? "text-yellow-400 dark:text-yellow-300" : "text-blue-400 dark:text-blue-300"}`}>
                                 {isWithdrawn ? "+" : ""}{formatXlm(item.amount)}
                               </span>
                             </div>
@@ -326,7 +339,7 @@ export const CampaignDetails: React.FC = () => {
 
                           {/* Date + Time */}
                           {item.timestamp && (
-                            <div className="flex items-center gap-3 text-xs text-[#1D1D1F]/50 dark:text-white/40">
+                            <div className="flex items-center gap-3 text-[11px] text-[#1D1D1F]/45 dark:text-white/40">
                               <span>📅 {fmtDate(item.timestamp)}</span>
                               <span>🕒 {fmtTime(item.timestamp)}</span>
                             </div>
@@ -334,13 +347,13 @@ export const CampaignDetails: React.FC = () => {
 
                           {/* Transaction Hash */}
                           {item.txHash && (
-                            <div className="flex items-center gap-2 text-xs">
-                              <span className="text-[#1D1D1F]/40 dark:text-white/40">🔗</span>
+                            <div className="flex items-center gap-1.5 text-[11px]">
+                              <span className="text-[#1D1D1F]/30 dark:text-white/30">🔗</span>
                               <a
                                 href={`https://stellar.expert/explorer/testnet/tx/${item.txHash}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="font-mono text-primary-500 dark:text-primary-400 hover:underline truncate max-w-[180px]"
+                                className="font-mono text-[#1D1D1F]/55 dark:text-white/50 hover:text-primary-500 dark:hover:text-primary-400 hover:underline truncate max-w-[200px] transition-colors bg-black/5 dark:bg-white/5 px-1.5 py-0.5 rounded"
                                 title={item.txHash}
                               >
                                 {shortHash(item.txHash)}
@@ -359,10 +372,12 @@ export const CampaignDetails: React.FC = () => {
                 </div>
               )}
             </div>
+
           </div>
 
           {/* Right Column: Funding Widget and Creator Panel */}
           <div className="lg:col-span-4 space-y-8">
+
             
             {/* Funding Progress Widget */}
             <div className="rounded-2xl border border-white/40 dark:border-white/10 bg-white/40 dark:bg-white/5 p-6 backdrop-blur-md shadow-glass-sm">
