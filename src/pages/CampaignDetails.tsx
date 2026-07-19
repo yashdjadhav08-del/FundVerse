@@ -55,6 +55,7 @@ export const CampaignDetails: React.FC = () => {
       txHash?: string;
       wallet?: string;
       amount?: number;
+      synthetic?: boolean; // true = reconstructed from state, no raw event
     }
 
     const list: ActivityItem[] = [];
@@ -79,9 +80,41 @@ export const CampaignDetails: React.FC = () => {
       }
     }
 
+    // -----------------------------------------------------------------------
+    // SYNTHETIC FALLBACK: if there are NO events (events purged from RPC node
+    // after ~36hr retention window), reconstruct activity from campaign state.
+    // Every value is still from the blockchain — just read from contract storage
+    // rather than from events.
+    // -----------------------------------------------------------------------
+    if (list.length === 0 && campaign) {
+      const { owner, raised, goal: g, withdrawable, closed } = campaign;
+      // Campaign was created (always true if we have it)
+      list.push({ type: "CampaignCreated", wallet: owner, synthetic: true });
+
+      // Funds were raised
+      if (raised > 0) {
+        list.push({ type: "DonationReceived", amount: raised, synthetic: true });
+      }
+
+      // Goal was reached
+      if (g > 0 && raised >= g) {
+        list.push({ type: "GoalReached", synthetic: true });
+      }
+
+      // Withdrawn (withdrawable = 0 and closed and raised > 0)
+      if (closed && withdrawable === 0 && raised > 0) {
+        list.push({ type: "FundsWithdrawn", wallet: owner, amount: raised, synthetic: true });
+      }
+
+      // Closed (without withdrawal e.g. close_campaign)
+      if (closed && (withdrawable > 0 || raised === 0)) {
+        list.push({ type: "CampaignClosed", wallet: owner, synthetic: true });
+      }
+    }
+
     // Newest first
     return list.reverse();
-  }, [events, campaignId, campaign?.goal]);
+  }, [events, campaignId, campaign]);
 
   const handleDonate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,6 +271,7 @@ export const CampaignDetails: React.FC = () => {
                     const isGoal      = item.type === "GoalReached";
                     const isWithdrawn = item.type === "FundsWithdrawn";
                     const isClosed    = item.type === "CampaignClosed";
+                    const isSynthetic = !!(item as any).synthetic;
 
                     const dotColor = isGoal ? "bg-amber-400" : isWithdrawn ? "bg-emerald-400" : isClosed ? "bg-rose-400" : isDonation ? "bg-primary-500" : "bg-sky-400";
 
@@ -248,7 +282,7 @@ export const CampaignDetails: React.FC = () => {
 
                         <div className="rounded-xl border border-black/[0.05] dark:border-white/[0.05] bg-white/50 dark:bg-white/[0.03] p-4 space-y-2">
                           {/* Event type header */}
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className={`text-xs font-bold uppercase tracking-widest px-2 py-0.5 rounded-full ${
                               isCreated   ? "bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400" :
                               isDonation  ? "bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400" :
@@ -258,6 +292,11 @@ export const CampaignDetails: React.FC = () => {
                             }`}>
                               {isCreated ? "Campaign Created" : isDonation ? "Donation Received" : isGoal ? "🎯 Goal Reached" : isWithdrawn ? "Funds Withdrawn" : "Campaign Closed"}
                             </span>
+                            {isSynthetic && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-black/5 dark:bg-white/5 text-[#1D1D1F]/40 dark:text-white/30 border border-black/5 dark:border-white/5" title="Reconstructed from blockchain state (raw events expired from node)">
+                                from chain state
+                              </span>
+                            )}
                           </div>
 
                           {/* Wallet */}
