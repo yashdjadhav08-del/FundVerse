@@ -272,7 +272,6 @@ export const CampaignDetails: React.FC = () => {
                     const isGoal      = item.type === "GoalReached";
                     const isWithdrawn = item.type === "FundsWithdrawn";
                     const isClosed    = item.type === "CampaignClosed";
-                    const isSynthetic = !!(item as any).synthetic;
 
                     // Dot color matches label color
                     const dotColor = isGoal      ? "bg-amber-400"
@@ -305,14 +304,6 @@ export const CampaignDetails: React.FC = () => {
                             <span className={`text-[11px] font-extrabold uppercase tracking-wider ${labelColor}`}>
                               {label}
                             </span>
-                            {isSynthetic && (
-                              <span
-                                title="Reconstructed from on-chain contract state. Raw event logs have expired from the RPC node (~36hr retention)."
-                                className="text-[10px] text-[#1D1D1F]/30 dark:text-white/20 cursor-help select-none"
-                              >
-                                ℹ️
-                              </span>
-                            )}
                           </div>
 
                           {/* Wallet */}
