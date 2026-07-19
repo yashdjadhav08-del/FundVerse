@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useWallet } from "../hooks/useWallet";
 import { useTransactions } from "../hooks/useTransactions";
@@ -12,6 +12,17 @@ import { formatDate, getDaysLeft, isExpired } from "../utils/formatDate";
 import { calculateProgress } from "../utils/calculateProgress";
 import { STELLAR_CONFIG } from "../config/stellar";
 
+// Helper: format ISO timestamp string for display
+const fmtDate = (iso?: string) => {
+  if (!iso) return "N/A";
+  return new Date(iso).toLocaleDateString("en-US", { day: "2-digit", month: "short", year: "numeric" });
+};
+const fmtTime = (iso?: string) => {
+  if (!iso) return "";
+  return new Date(iso).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
+};
+const shortHash = (hash?: string) => hash ? `${hash.slice(0, 8)}...${hash.slice(-6)}` : "N/A";
+
 export const CampaignDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const campaignId = Number(id);
@@ -22,9 +33,55 @@ export const CampaignDetails: React.FC = () => {
   const { toast } = useToast();
 
   const campaign = campaigns.find((c) => c.id === campaignId) || null;
-  const campaignEvents = events.filter((e) => e.campaignId === campaignId);
 
   const [donateAmount, setDonateAmount] = useState("");
+
+  // Build the full on-chain activity timeline for this campaign
+  const activityItems = useMemo(() => {
+    // All events for this campaign, sorted oldest → newest
+    const sorted = [...events]
+      .filter((e) => e.campaignId === campaignId)
+      .sort((a, b) => {
+        const ta = a.ledgerClosedAt ? new Date(a.ledgerClosedAt).getTime() : 0;
+        const tb = b.ledgerClosedAt ? new Date(b.ledgerClosedAt).getTime() : 0;
+        if (ta !== tb) return ta - tb;
+        return (a.id || "").localeCompare(b.id || "");
+      });
+
+    type ActivityType = "CampaignCreated" | "DonationReceived" | "GoalReached" | "FundsWithdrawn" | "CampaignClosed";
+    interface ActivityItem {
+      type: ActivityType;
+      timestamp?: string;
+      txHash?: string;
+      wallet?: string;
+      amount?: number;
+    }
+
+    const list: ActivityItem[] = [];
+    let cumulative = 0;
+    let goalReachedInserted = false;
+    const goalVal = campaign?.goal ?? 0;
+
+    for (const evt of sorted) {
+      if (evt.type === "CampaignCreated") {
+        list.push({ type: "CampaignCreated", timestamp: evt.ledgerClosedAt, txHash: evt.txHash, wallet: evt.data.owner });
+      } else if (evt.type === "DonationReceived") {
+        list.push({ type: "DonationReceived", timestamp: evt.ledgerClosedAt, txHash: evt.txHash, wallet: evt.data.donor, amount: evt.data.amount });
+        cumulative += evt.data.amount;
+        if (!goalReachedInserted && goalVal > 0 && cumulative >= goalVal) {
+          goalReachedInserted = true;
+          list.push({ type: "GoalReached", timestamp: evt.ledgerClosedAt, txHash: evt.txHash });
+        }
+      } else if (evt.type === "FundsWithdrawn") {
+        list.push({ type: "FundsWithdrawn", timestamp: evt.ledgerClosedAt, txHash: evt.txHash, wallet: evt.data.owner, amount: evt.data.amount });
+      } else if (evt.type === "CampaignClosed") {
+        list.push({ type: "CampaignClosed", timestamp: evt.ledgerClosedAt, txHash: evt.txHash, wallet: evt.data.owner });
+      }
+    }
+
+    // Newest first
+    return list.reverse();
+  }, [events, campaignId, campaign?.goal]);
 
   const handleDonate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,8 +154,6 @@ export const CampaignDetails: React.FC = () => {
 
   const { owner, title, description, category, goal, raised, withdrawable, closed, deadline, imageUrl } = campaign;
   const isOwner = walletAddress && owner.toLowerCase() === walletAddress.toLowerCase();
-  
-  const donationEvents = campaignEvents.filter((e) => e.type === "DonationReceived");
 
   const progressPercent = calculateProgress(raised, goal);
   const daysLeft = getDaysLeft(deadline);
@@ -108,7 +163,7 @@ export const CampaignDetails: React.FC = () => {
   
   // canWithdraw: contract allows withdrawal if goal met OR deadline passed, regardless of closed state
   // withdrawable == 0 means funds were already withdrawn
-  const withdrawEvents = campaignEvents.filter((e) => e.type === "FundsWithdrawn");
+  const withdrawEvents = events.filter((e) => e.campaignId === campaignId && e.type === "FundsWithdrawn");
   const alreadyWithdrawn = withdrawEvents.length > 0 || (withdrawable === 0 && closed && raised > 0);
   const canWithdraw = isOwner && !alreadyWithdrawn && (raised >= goal || expired) && withdrawable > 0;
 
@@ -171,32 +226,98 @@ export const CampaignDetails: React.FC = () => {
               <p className="text-sm text-[#1D1D1F]/70 dark:text-white/70 leading-relaxed whitespace-pre-wrap">{description}</p>
             </div>
 
-            {/* Donation History Timeline */}
+            {/* Campaign Activity Timeline */}
             <div className="rounded-2xl border border-white/40 dark:border-white/10 bg-white/40 dark:bg-white/5 p-6 backdrop-blur-md shadow-glass-sm">
               <h3 className="text-lg font-bold mb-6 font-sans border-b border-black/[0.05] dark:border-white/[0.05] pb-2">Campaign Activity</h3>
-              
-              {donationEvents.length > 0 ? (
-                <div className="relative border-l border-black/10 dark:border-white/10 pl-6 space-y-6">
-                  {donationEvents.map((evt, idx) => (
-                    <div key={idx} className="relative">
-                      {/* Timeline dot */}
-                      <div className="absolute -left-[31px] top-1.5 w-2.5 h-2.5 rounded-full bg-primary-500 border border-background shadow-[0_0_8px_rgba(0,113,227,0.3)]" />
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-sm">
-                        <div>
-                          <span className="font-bold text-[#1D1D1F] dark:text-white">
-                            {truncateAddress(evt.data.donor, 6)}
-                          </span>
-                          <span className="text-[#1D1D1F]/40 dark:text-white/40 text-xs ml-2">pledged support</span>
+
+              {activityItems.length > 0 ? (
+                <div className="relative border-l-2 border-primary-500/20 dark:border-primary-400/20 pl-6 space-y-6">
+                  {activityItems.map((item, idx) => {
+                    const isCreated   = item.type === "CampaignCreated";
+                    const isDonation  = item.type === "DonationReceived";
+                    const isGoal      = item.type === "GoalReached";
+                    const isWithdrawn = item.type === "FundsWithdrawn";
+                    const isClosed    = item.type === "CampaignClosed";
+
+                    const dotColor = isGoal ? "bg-amber-400" : isWithdrawn ? "bg-emerald-400" : isClosed ? "bg-rose-400" : isDonation ? "bg-primary-500" : "bg-sky-400";
+
+                    return (
+                      <div key={idx} className="relative">
+                        {/* Timeline dot */}
+                        <div className={`absolute -left-[31px] top-2 w-3 h-3 rounded-full border-2 border-white dark:border-[#060813] shadow-sm ${dotColor}`} />
+
+                        <div className="rounded-xl border border-black/[0.05] dark:border-white/[0.05] bg-white/50 dark:bg-white/[0.03] p-4 space-y-2">
+                          {/* Event type header */}
+                          <div className="flex items-center gap-2">
+                            <span className={`text-xs font-bold uppercase tracking-widest px-2 py-0.5 rounded-full ${
+                              isCreated   ? "bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400" :
+                              isDonation  ? "bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-400" :
+                              isGoal      ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" :
+                              isWithdrawn ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400" :
+                                            "bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400"
+                            }`}>
+                              {isCreated ? "Campaign Created" : isDonation ? "Donation Received" : isGoal ? "🎯 Goal Reached" : isWithdrawn ? "Funds Withdrawn" : "Campaign Closed"}
+                            </span>
+                          </div>
+
+                          {/* Wallet */}
+                          {item.wallet && (
+                            <div className="flex items-center gap-2 text-xs text-[#1D1D1F]/60 dark:text-white/50">
+                              <span>👤</span>
+                              <span className="font-mono font-semibold text-[#1D1D1F] dark:text-white">
+                                {truncateAddress(item.wallet, 6)}
+                              </span>
+                              <span className="text-[#1D1D1F]/30 dark:text-white/30">
+                                {isCreated ? "(creator)" : isDonation ? "(donor)" : "(owner)"}
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Amount */}
+                          {item.amount !== undefined && (
+                            <div className="flex items-center gap-2 text-xs">
+                              <span>💰</span>
+                              <span className={`font-extrabold ${
+                                isWithdrawn ? "text-emerald-600 dark:text-emerald-400" : "text-primary-600 dark:text-primary-400"
+                              }`}>
+                                {isWithdrawn ? "+" : ""}{formatXlm(item.amount)}
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Date + Time */}
+                          {item.timestamp && (
+                            <div className="flex items-center gap-3 text-xs text-[#1D1D1F]/50 dark:text-white/40">
+                              <span>📅 {fmtDate(item.timestamp)}</span>
+                              <span>🕒 {fmtTime(item.timestamp)}</span>
+                            </div>
+                          )}
+
+                          {/* Transaction Hash */}
+                          {item.txHash && (
+                            <div className="flex items-center gap-2 text-xs">
+                              <span className="text-[#1D1D1F]/40 dark:text-white/40">🔗</span>
+                              <a
+                                href={`https://stellar.expert/explorer/testnet/tx/${item.txHash}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-mono text-primary-500 dark:text-primary-400 hover:underline truncate max-w-[180px]"
+                                title={item.txHash}
+                              >
+                                {shortHash(item.txHash)}
+                              </a>
+                            </div>
+                          )}
                         </div>
-                        <span className="font-extrabold text-emerald-600 dark:text-emerald-400">
-                          +{formatXlm(evt.data.amount)}
-                        </span>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
-                <p className="text-xs text-[#1D1D1F]/40 dark:text-white/40 text-center py-6">No pledge events detected on-chain yet.</p>
+                <div className="py-10 text-center">
+                  <p className="text-xs text-[#1D1D1F]/40 dark:text-white/40">No on-chain events detected yet.</p>
+                  <p className="text-[10px] text-[#1D1D1F]/25 dark:text-white/20 mt-1">Events appear within seconds of a transaction confirming on the blockchain.</p>
+                </div>
               )}
             </div>
           </div>

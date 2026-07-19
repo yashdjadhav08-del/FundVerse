@@ -136,9 +136,17 @@ export class EventsService {
       const eventTypeSymbol = topics[0];
       const campaignId = Number(topics[1]);
 
+      // Metadata present on every raw event from the RPC
+      const meta = {
+        id: (rawEvent as any).id,
+        ledgerClosedAt: (rawEvent as any).ledgerClosedAt,
+        txHash: (rawEvent as any).txHash,
+      };
+
       if (eventTypeSymbol === "created") {
         const [title, goalStroops, deadline] = value;
         return {
+          ...meta,
           type: "CampaignCreated",
           campaignId,
           data: {
@@ -150,6 +158,7 @@ export class EventsService {
         };
       } else if (eventTypeSymbol === "donate") {
         return {
+          ...meta,
           type: "DonationReceived",
           campaignId,
           data: {
@@ -159,6 +168,7 @@ export class EventsService {
         };
       } else if (eventTypeSymbol === "withdraw") {
         return {
+          ...meta,
           type: "FundsWithdrawn",
           campaignId,
           data: {
@@ -168,6 +178,7 @@ export class EventsService {
         };
       } else if (eventTypeSymbol === "closed") {
         return {
+          ...meta,
           type: "CampaignClosed",
           campaignId,
           data: {

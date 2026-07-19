@@ -11,4 +11,7 @@ export interface DecodedEvent {
   type: "CampaignCreated" | "DonationReceived" | "FundsWithdrawn" | "CampaignClosed";
   campaignId: number;
   data: any;
+  id?: string;
+  ledgerClosedAt?: string;
+  txHash?: string;
 }
